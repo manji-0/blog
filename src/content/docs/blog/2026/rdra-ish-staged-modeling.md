@@ -192,6 +192,45 @@ rdra-ish diagram step-2-screens/src --kind usecase --format mermaid --buc BucSto
 
 Operations Staffから2つのユースケースへ点線が出ます。この辺はモデルに直接書いておらず、`performs(OpsStaff, BucStoreRestock)` とBUCの `contains` から導いたものです。出力では、各辺の直後の `%% derived` コメントがそう書いています。2つのユースケースは、どちらもStore Maintenanceへ届きます。データはまだ何も出てきません。
 
+#### 1つの体験で画面をまたぐ
+
+このサンプルでは、どちらの操作も保守画面1枚で終わります。実際の親組織変更は、店舗一覧で店舗を選び、保守画面から組織の選択画面を開き、選んだ組織を持って保守画面へ戻る流れになるかもしれません。1つのユースケースの中で画面が移るときは、そのユースケースが表示する画面を `displays` で並べ、移り方を `navigates(From, To).via(UseCase)` で書きます。段階1の `next` が問うた「Which screen leads to which, and through which use case?」への答えになります。
+
+段階2のコピーに、次の7行を足しました。サンプル自体は変えていません。
+
+```rdra
+screen StoreListScreen "Store List"
+screen OrganizationPickerScreen "Organization Picker"
+
+displays(ChangeStoreParentOrganization, StoreListScreen)
+displays(ChangeStoreParentOrganization, OrganizationPickerScreen)
+navigates(StoreListScreen, StoreMaintenanceScreen).via(ChangeStoreParentOrganization)
+navigates(StoreMaintenanceScreen, OrganizationPickerScreen).via(ChangeStoreParentOrganization)
+navigates(OrganizationPickerScreen, StoreMaintenanceScreen).via(ChangeStoreParentOrganization)
+```
+
+`.via` には、その遷移を起こすユースケースを1つ書きます。同じ画面の組でも、別の操作で移るなら、操作ごとに `navigates` を1行ずつ書けます。`check` は `OK` のままで、`next` も段階2のままです。画面遷移図で確かめます。
+
+```bash
+rdra-ish diagram step-2-multi-screen/src --kind screen --format mermaid --buc BucStoreRestock
+```
+
+![画面をまたぐ例の画面遷移図。Store ListからStore Maintenanceへ、Store MaintenanceとOrganization Pickerの間を往復する辺があり、どれもChange Store Parent Organizationのラベルが付く](../../assets/img/rdra-ish-staged/s2-multi-screen.svg)
+
+3本の辺には、どれもChange Store Parent Organizationのラベルが付きます。出力では各辺の後に `%% via` コメントがあり、遷移を起こすユースケースのidが書いてあります。BUCで範囲を絞った図には、そのBUCのユースケースが表示する画面だけが出ます。店舗一覧も親組織変更の `displays` に入れたのは、そのためです。日付変更は保守画面1枚で終わるので、遷移を足していません。
+
+UC複合図では、親組織変更から3つの画面へ辺が出ます。
+
+```bash
+rdra-ish diagram step-2-multi-screen/src --kind usecase --format mermaid --buc BucStoreRestock
+```
+
+![画面をまたぐ例のUC複合図。Change Store Parent OrganizationからOrganization Picker、Store List、Store Maintenanceへ点線が出て、Change Next Restock DateからはStore Maintenanceだけへ出る](../../assets/img/rdra-ish-staged/s2-multi-usecase.svg)
+
+体験が複数のユースケースにまたがるときは、BUCに `flow` を書きます。`navigates` が無い画面の組には、フローが画面を訪れる順が破線で描かれます。
+
+以降の段階は、元のサンプルの1画面のまま進めます。
+
 `next` は段階2を `[x]` にし、段階3の問いを出します。
 
 ```text
@@ -596,7 +635,7 @@ rdra-ish diagram step-7-business-rules/src --kind screen --format mermaid --buc 
 
 ![画面遷移図。Store Maintenanceの1ノードだけ](../../assets/img/rdra-ish-staged/s7-screen.svg)
 
-`navigates` が無いので、実線の遷移は出ません。業務上の順番を表す破線は、業務フローから描かれます。フローも無いので、破線も出ません。画面が1枚だけのモデルでは、遷移図はこうなります。
+`navigates` が無いので、実線の遷移は出ません。業務上の順番を表す破線は、業務フローから描かれます。フローも無いので、破線も出ません。画面が1枚だけのモデルでは、遷移図はこうなります。画面をまたぐ場合の図は、[段階2](#段階2-画面) の例にあります。
 
 システム間のイベント図も空です。`--kind event` のnoteは、`flow` のnoteと種類名だけが違います。このサンプルには、`raises` と `triggers` のどちらも書いていません。
 
@@ -715,7 +754,7 @@ Error: --code needs an rdra.toml with a [code.rust], [code.go] or [code.ts] tabl
 
 ## 出典
 
-段階を追うコマンドは2026-11-29に実行しました。文書向けの図は2026-11-30に、同じ `rdra-ish 3.0.0` で取りました。バイナリは手元でビルドしたリリース版です。記事の画像は、`3b92f04f` からビルドしたバイナリで全段階の図を出し直し、Mermaid CLI 11.17.1でSVGにしたものです。サンプルのファイルは変更していません。反例用のモデルは `/tmp` に置いたコピーで、遮断の `sets` を1行だけ消しています。`verify`、TLC、サービスの `check --code=build` と `run` は実行していません。
+段階を追うコマンドは2026-11-29に実行しました。文書向けの図は2026-11-30に、同じ `rdra-ish 3.0.0` で取りました。バイナリは手元でビルドしたリリース版です。記事の画像は、`3b92f04f` からビルドしたバイナリで全段階の図を出し直し、Mermaid CLI 11.17.1でSVGにしたものです。サンプルのファイルは変更していません。反例用のモデルは `/tmp` に置いたコピーで、遮断の `sets` を1行だけ消しています。画面をまたぐ例も、段階2のコピーに7行足したものです。`verify`、TLC、サービスの `check --code=build` と `run` は実行していません。
 
 - 手順の正本は [段階的モデリング](/projects/rdra-ish/incremental-modeling/) と、upstreamの `skills/rdra-ish-write` です。
 - 段階ごとのファイルは [店舗補充管理の例](/projects/rdra-ish/examples/store-restock/) にあります。
