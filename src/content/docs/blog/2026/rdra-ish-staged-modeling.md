@@ -633,41 +633,72 @@ result: ok
 OK: no errors within 2 instances per entity, Int 0..5; 2 of 2 rules proved for any number of rows, in the whole model
 ```
 
-2つの規則は、どちらも `Store` の2列だけを読むので、1つの円錐（cone）にまとまります。円錐は、検査する規則が読む変数と、それを動かすユースケースだけに絞った探索です。店舗2つ分で9状態を調べ、`ok` でした。行き詰まる状態（deadlock）と、一度も動かないユースケースは0件です。
+`2 instances per entity` は、エンティティごとに行を2つまで置く、という境界です。店舗の表に最大2行、組織の表に最大2行ある世界を、すべてたどります。業務に店舗が2つしかない、という意味ではありません。行と行の絡む現象が起きうる、いちばん小さい世界を選んでいます。行が1つだけだと、別の店舗への操作が割り込むことや、ある店舗だけが放っておかれることは起きません。アクターは数えません。モデルが持つのは、どの行にどの操作が起きうるかだけで、担当者の人数や時間は持っていません。
 
-証明の行は、z3が2つの規則を `for any number of rows` で示したことを言います。幅優先探索が見たのは店舗2つまでですが、証明は店舗がいくつあっても成り立つという主張です。外した補題の中には、存在する店舗の `(restock_status, next_restock_date)` は `(normal, null)`、`(scheduled, present)`、`(blocked, null)` のどれかだ、というものがあります。`states` の表で見た3マスと同じです。手元のz3は4.8.12で、証明の資源上限を測った5.1.0とは版が違う、という注記も出ました。どちらの規則も証明は通っています。
+2つの規則は、どちらも `Store` の2列だけを読むので、1つの円錐（cone）にまとまります。円錐は、検査する規則が読む変数と、それを動かすユースケースだけに絞った探索です。店舗の行2つで9状態を調べ、`ok` でした。行き詰まる状態（deadlock）と、一度も動かないユースケースは0件です。
 
-### 時相的な性質を足す
+証明の行は、z3が2つの規則を `for any number of rows` で示したことを言います。幅優先探索が見たのは店舗の行2つまでですが、証明は店舗がいくつあっても成り立つという主張です。実際の店舗が何千あっても、状態規則はこの証明が覆います。一方、次に見る時相的な性質は証明の対象外で、行2つまでの世界でしか確かめていません。小さい世界で起きない不具合は大きい世界でも起きにくい、という経験則に乗った検査です。行を増やすなら `--instances Store=3` のように渡します。外した補題の中には、存在する店舗の `(restock_status, next_restock_date)` は `(normal, null)`、`(scheduled, present)`、`(blocked, null)` のどれかだ、というものがあります。`states` の表で見た3マスと同じです。手元のz3は4.8.12で、証明の資源上限を測った5.1.0とは版が違う、という注記も出ました。どちらの規則も証明は通っています。
 
-`property` は `verify` だけが検査します。段階7のコピーに4つ足しました。
+### 業務の要求を性質にする
+
+`property` は `verify` だけが検査します。性質は、モデルを眺めて書くのではなく、業務の要求から書きます。店舗補充の運用で守りたいことを、3つ挙げました。
+
+1. 予定した補充は、いずれ完了して通常に戻る。
+2. どの店舗も、また補充を受けられる状態に戻れる。
+3. 予定していない補充は遮断できない。
+
+比べるために、モデルを眺めて書いた性質も1つ足します。段階7では、遮断から出る遷移がありません。
+
+4. 遮断した店舗は遮断のまま。
+
+段階7のコピーに、この4つを書きました。
 
 ```rdra
-property BlockedStaysBlocked "遮断した店舗は遮断のまま"
-  stable(Store.restock_status == blocked)
+property ScheduledCompletes "予定した補充は、いずれ完了して通常に戻る"
+  leads_to(Store.restock_status == scheduled, Store.restock_status == normal)
 
-property DateBeforeBlock "遮断の前に補充予定日が入っている"
+property NormalReachable "どの店舗も、また補充を受けられる状態に戻れる"
+  can_reach(Store.restock_status == normal)
+
+property DateBeforeBlock "予定していない補充は遮断できない"
   precedes(Store.next_restock_date == present, Store.restock_status == blocked)
 
-property BlockReachable "どの状態からも遮断へ届きうる"
-  can_reach(Store.restock_status == blocked)
-
-property ScheduledReturnsToNormal "予定した補充はいずれ通常に戻る"
-  leads_to(Store.restock_status == scheduled, Store.restock_status == normal)
+property BlockedStaysBlocked "遮断した店舗は遮断のまま"
+  stable(Store.restock_status == blocked)
 ```
 
-`stable` は、一度成り立ったら次の手順でも成り立つことです。`precedes` は、後者が成り立つ時点までに前者が一度は成り立ったことです。`can_reach` は、どの到達状態からも目標へ届く道が残ることです。`leads_to` は、前者が成り立ったら、いずれ後者が成り立つことです。
+`leads_to` は、前者が成り立ったら、いずれ後者が成り立つことです。`can_reach` は、どの到達状態からも、目標へ届く道が残ることです。`precedes` は、後者が成り立つ時点までに、前者が一度は成り立ったことです。`stable` は、一度成り立ったら、次の手順でも成り立つことです。
 
-結果は、3つが `ok`、`leads_to` だけが反例でした。
+結果は、3と4が `ok`、1と2が反例でした。
 
 ```text
-can_reach (BFS on 1 cone): 1 checked, 0 violated
-property BlockedStaysBlocked (BFS on its cone): ok
 property DateBeforeBlock (BFS on its cone): ok
-Cone_ScheduledReturnsToNormal [ScheduledReturnsToNormal]: counterexample (9 states, Cone_ScheduledReturnsToNormal_WF: counterexample)
+property BlockedStaysBlocked (BFS on its cone): ok
 ```
 
+### 反例から欠けた体験を読む
+
+2の反例です。
+
 ```text
-error[ScheduledReturnsToNormal]: property ScheduledReturnsToNormal is violated: its leads_to trigger holds for Store#1 after step 1, and its goal never holds from then on
+error[NormalReachable]: property NormalReachable is violated: from the counterexample's last state no path reaches its goal for Store#1
+  counterexample (1 step):
+    start
+         + Store#1 (restock_status=normal)
+         + Store#2 (restock_status=normal)
+    1. ChangeNextRestockDate [Store#1]
+         Store#1.restock_status: normal -> scheduled
+  confined: from there Store#1 stays within 6 reachable states, where its goal never holds:
+    restock_status = scheduled
+    restock_status = blocked
+```
+
+店舗1は、予定に入った時点で、通常へ戻る道を失います。`confined` の行は、そこから届く状態が予定と遮断だけだと言っています。予定を閉じる手続きも、遮断を解く手続きも、モデルにありません。
+
+1の反例です。
+
+```text
+error[ScheduledCompletes]: property ScheduledCompletes is violated: its leads_to trigger holds for Store#1 after step 1, and its goal never holds from then on
   counterexample (4 steps):
     start
          + Store#1 (restock_status=normal)
@@ -683,14 +714,19 @@ error[ScheduledReturnsToNormal]: property ScheduledReturnsToNormal is violated: 
     then nothing changes forever
 ```
 
-2つの店舗が、どちらも予定から遮断へ進み、`then nothing changes forever` で止まります。予定から通常へ戻るユースケースが、モデルに無いからです。補充が済んだら予定を閉じる、という体験がまだ書かれていません。反例は性質の書き方の甘さも示しています。遮断も、予定の正当な終わり方の1つです。
+2つの店舗が予定から遮断へ進み、`then nothing changes forever` で止まります。こちらも、予定を閉じる手続きが無いことを指しています。ただし、この反例には性質の書き方の甘さも出ています。予定が遮断で終わるのも、業務としては正当です。
 
-### 補充完了を足して直す
+3が `ok` なのは、遮断へ入る遷移が予定からしか無いからです。いまはほぼ自明ですが、将来、通常から直接遮断する遷移を足したときの歯止めになります。
 
-コピーに、予定を閉じるユースケースを足しました。予定から通常へ戻し、補充予定日を空にします。
+4の `ok` は、業務が正しいことを意味しません。遮断から出る遷移が、モデルに無いだけです。実際の運用では、遮断はいずれ解除されるはずです。
+
+### 完了と解除を足して直す
+
+コピーに、予定を閉じる手続きと、遮断を解く手続きを足しました。完了は予定から通常へ戻し、補充予定日を空にします。解除は遮断から通常へ戻します。
 
 ```rdra
 usecase CompleteRestock "Complete Restock"
+usecase UnblockRestock "Unblock Restock"
 
 contains(BucStoreRestock, CompleteRestock)
 displays(CompleteRestock, StoreMaintenanceScreen)
@@ -699,21 +735,45 @@ transitions(CompleteRestock, Store.restock_status, scheduled -> normal)
 sets(CompleteRestock, Store.next_restock_date == null)
 requires_permission(CompleteRestock, StoreMaintenanceWrite)
 requires_medium(CompleteRestock, OpsConsole)
+
+contains(BucStoreRestock, UnblockRestock)
+displays(UnblockRestock, StoreMaintenanceScreen)
+updates(UnblockRestock, Store)
+transitions(UnblockRestock, Store.restock_status, blocked -> normal)
+requires_permission(UnblockRestock, StoreMaintenanceWrite)
+requires_medium(UnblockRestock, OpsConsole)
 ```
 
-性質は、完了か遮断で終わる、に書き直しました。`.fair(CompleteRestock)` は、完了が店舗ごとに放置されないことを仮定します。
+1は、完了か遮断で終わる、に書き直しました。`.fair(CompleteRestock)` は、完了が店舗ごとに放置されないことを仮定します。
 
 ```rdra
 property ScheduledEnds "予定した補充は、完了か遮断で終わる"
   leads_to(Store.restock_status == scheduled, Store.restock_status in (normal, blocked)).fair(CompleteRestock)
 ```
 
-今度は、すべてが `ok` で、2つの規則も証明されました。性質が置いた仮定は、出力に書き出されます。
+この状態で `verify` すると、1から3は `ok` になり、4が反例になります。
+
+```text
+error[BlockedStaysBlocked]: property BlockedStaysBlocked is violated: its stable condition holds for Store#1 before step 3 and is false after it
+  counterexample (3 steps):
+    start
+         + Store#1 (restock_status=normal)
+         + Store#2 (restock_status=normal)
+    1. ChangeNextRestockDate [Store#1]
+         Store#1.restock_status: normal -> scheduled
+    2. BlockScheduledRestock [Store#1]
+         Store#1.restock_status: scheduled -> blocked
+    3. UnblockRestock [Store#1]
+         Store#1.restock_status: blocked -> normal
+```
+
+反例の3歩目は、足したばかりの解除です。4は、業務の規則ではなく、モデルの欠落を固めた性質でした。性質が `ok` でも、モデルに無いものをなぞっただけのことがあります。4は消しました。
+
+残した3つで `verify` すると、すべて `ok` で、2つの状態規則も証明されます。性質が置いた仮定は、出力に書き出されます。
 
 ```text
   ScheduledEnds assumes weak fairness per instance on CompleteRestock
-...
-property BlockedStaysBlocked (BFS on its cone): ok
+can_reach (BFS on 1 cone): 1 checked, 0 violated
 property DateBeforeBlock (BFS on its cone): ok
 proof: 2 proved, 0 unproved, 0 out of scope
 Cone_Forbidden_Store_0 [Forbidden_Store_0, Inv_Store_0]: ok (9 states)
@@ -722,7 +782,7 @@ result: ok
 OK: no errors within 2 instances per entity, Int 0..5; 2 of 2 rules proved for any number of rows, in the whole model
 ```
 
-完了を足しても、`BlockedStaysBlocked` と `DateBeforeBlock` は崩れていません。完了は予定からしか出ないので遮断には触れず、次の予定は再び日付を入れるからです。
+`leads_to` が言えるのは「いずれ」だけです。実際の要求は「予定日を過ぎたら」という期限つきでしょう。期限は、時計の `now` と `condition` を使い、期限切れを扱う遷移と規則として別に書きます。`.fair(CompleteRestock)` も要求ではなく、担当者が各店舗の完了をいずれ行う、という運用の前提です。前提が崩れる運用なら、この `ok` も崩れます。
 
 ### 公平性が要る理由
 
@@ -743,7 +803,7 @@ error[ScheduledEnds]: property ScheduledEnds is violated: its leads_to trigger h
     then loops back to step 2
 ```
 
-店舗2が予定と完了を繰り返すあいだ、店舗1は予定のまま放っておかれます。`.fair` の無い `leads_to` が仮定するのは、何かの手順がいずれ進むことだけです。店舗2が進み続ければ、その仮定は満たされます。`.fair(CompleteRestock)` は、店舗ごとに、完了できる状態が続くならいずれ完了する、と仮定します。この反例は店舗が2つないと起きないので、1インスタンスの `check` では見つかりません。
+店舗2が予定と完了を繰り返すあいだ、店舗1は予定のまま放っておかれます。`.fair` の無い `leads_to` が仮定するのは、何かの手順がいずれ進むことだけです。店舗2が進み続ければ、その仮定は満たされます。`.fair(CompleteRestock)` は、店舗ごとに、完了できる状態が続くならいずれ完了する、と仮定します。この反例は店舗の行が2つないと起きないので、1行で探索する `check` では見つかりません。
 
 ## 文書の材料を出す
 
