@@ -16,6 +16,7 @@ tags: [rdra-ish, modeling, how-to]
 <!-- derived-from #分かったところを検査する -->
 <!-- derived-from #体験を到達状態で見る -->
 <!-- derived-from #不変条件と突き合わせて直す -->
+<!-- derived-from #verifyで性質を検査する -->
 <!-- derived-from #文書の材料を出す -->
 <!-- derived-from #試験的に型と検査を出す -->
 
@@ -27,8 +28,9 @@ tags: [rdra-ish, modeling, how-to]
 2. 次に決めることが、ギャップと問いとして出ます。
 3. 未完成のモデルでも、分かったところまで `check` できます。
 4. 到達した状態と不変条件を突き合わせます。食い違えば、反例を見て直せます。
-5. PRDにはロバストネス図などが出ます。DDにはシーケンス、ER、状態、情報の各図と、DDLや規則の表が出ます。
-6. 試験的に、ドメインの型と、それを検査するトレースが出ます。
+5. `verify` で、2インスタンスの探索、時相的な性質、z3による証明を足せます。
+6. PRDにはロバストネス図などが出ます。DDにはシーケンス、ER、状態、情報の各図と、DDLや規則の表が出ます。
+7. 試験的に、ドメインの型と、それを検査するトレースが出ます。
 
 ファイル一式は [店舗補充管理の例](/projects/rdra-ish/examples/store-restock/) にあります。この記事には写さず、どのコマンドで何が見えるかだけを追います。
 
@@ -603,7 +605,145 @@ rdra-ish diagram tx-joined/src --kind sequence --format mermaid --usecase BlockS
 
 APIを通さず、遮断がStoreとRestockOrderを直接書く形でも、`check` は通ります。2つのエンティティは `relate` のキーでつながっているので、直接の書き込みは1つのトランザクションになります。
 
-この検査は、エンティティ1個、整数0から5のBFSです。時相的な性質と、インスタンスを2個にした検査は `verify` が担います。今回は走らせていません。枠組みは [形式検証の解説](/blog/2026/rdra-ish-formal-verification/) にあります。
+## verifyで性質を検査する
+
+<!-- derived-from #不変条件と突き合わせて直す -->
+
+ここまでの `check` は、エンティティあたり1インスタンス、整数0から5の境界で、状態規則を幅優先探索します。`verify` は既定でインスタンスを2個に広げ、状態規則に加えて時相的な性質を検査します。z3があれば、状態規則を行数によらず証明することも試みます。TLCと突き合わせる `--with-tlc` は、今回は使っていません。枠組みは [形式検証の解説](/blog/2026/rdra-ish-formal-verification/) にあります。
+
+### 段階7をそのまま検査する
+
+```bash
+rdra-ish verify step-7-business-rules/src
+```
+
+z3が証明に使った補題の行（`lemma:`）は外しています。
+
+```text
+bounds: 2 instances per entity, Int 0..5 (TLA+ InstanceCount=2, IntRange=0..5); no state cap per BFS cone, memory 16GiB; entities a check does not read are unbounded
+cones: 1 for 2 invariant(s) and 0 after-assert(s)
+temporal properties: none
+state models (BFS on 2 entity cones): 1 state model, 3 states witnessed, 0 deadlocks, 0 use cases that never run
+proof (Z3 version 4.8.12 - 64 bit): 2 state rules, for any number of rows, in the whole model
+proved: Forbidden_Store_0 (for any number of rows, in the whole model)
+proved: Inv_Store_0 (for any number of rows, in the whole model)
+proof: 2 proved, 0 unproved, 0 out of scope
+Cone_Forbidden_Store_0 [Forbidden_Store_0, Inv_Store_0]: ok (9 states)
+result: ok
+OK: no errors within 2 instances per entity, Int 0..5; 2 of 2 rules proved for any number of rows, in the whole model
+```
+
+2つの規則は、どちらも `Store` の2列だけを読むので、1つの円錐（cone）にまとまります。円錐は、検査する規則が読む変数と、それを動かすユースケースだけに絞った探索です。店舗2つ分で9状態を調べ、`ok` でした。行き詰まる状態（deadlock）と、一度も動かないユースケースは0件です。
+
+証明の行は、z3が2つの規則を `for any number of rows` で示したことを言います。幅優先探索が見たのは店舗2つまでですが、証明は店舗がいくつあっても成り立つという主張です。外した補題の中には、存在する店舗の `(restock_status, next_restock_date)` は `(normal, null)`、`(scheduled, present)`、`(blocked, null)` のどれかだ、というものがあります。`states` の表で見た3マスと同じです。手元のz3は4.8.12で、証明の資源上限を測った5.1.0とは版が違う、という注記も出ました。どちらの規則も証明は通っています。
+
+### 時相的な性質を足す
+
+`property` は `verify` だけが検査します。段階7のコピーに4つ足しました。
+
+```rdra
+property BlockedStaysBlocked "遮断した店舗は遮断のまま"
+  stable(Store.restock_status == blocked)
+
+property DateBeforeBlock "遮断の前に補充予定日が入っている"
+  precedes(Store.next_restock_date == present, Store.restock_status == blocked)
+
+property BlockReachable "どの状態からも遮断へ届きうる"
+  can_reach(Store.restock_status == blocked)
+
+property ScheduledReturnsToNormal "予定した補充はいずれ通常に戻る"
+  leads_to(Store.restock_status == scheduled, Store.restock_status == normal)
+```
+
+`stable` は、一度成り立ったら次の手順でも成り立つことです。`precedes` は、後者が成り立つ時点までに前者が一度は成り立ったことです。`can_reach` は、どの到達状態からも目標へ届く道が残ることです。`leads_to` は、前者が成り立ったら、いずれ後者が成り立つことです。
+
+結果は、3つが `ok`、`leads_to` だけが反例でした。
+
+```text
+can_reach (BFS on 1 cone): 1 checked, 0 violated
+property BlockedStaysBlocked (BFS on its cone): ok
+property DateBeforeBlock (BFS on its cone): ok
+Cone_ScheduledReturnsToNormal [ScheduledReturnsToNormal]: counterexample (9 states, Cone_ScheduledReturnsToNormal_WF: counterexample)
+```
+
+```text
+error[ScheduledReturnsToNormal]: property ScheduledReturnsToNormal is violated: its leads_to trigger holds for Store#1 after step 1, and its goal never holds from then on
+  counterexample (4 steps):
+    start
+         + Store#1 (restock_status=normal)
+         + Store#2 (restock_status=normal)
+    1. ChangeNextRestockDate [Store#1]
+         Store#1.restock_status: normal -> scheduled
+    2. ChangeNextRestockDate [Store#2]
+         Store#2.restock_status: normal -> scheduled
+    3. BlockScheduledRestock [Store#1]
+         Store#1.restock_status: scheduled -> blocked
+    4. BlockScheduledRestock [Store#2]
+         Store#2.restock_status: scheduled -> blocked
+    then nothing changes forever
+```
+
+2つの店舗が、どちらも予定から遮断へ進み、`then nothing changes forever` で止まります。予定から通常へ戻るユースケースが、モデルに無いからです。補充が済んだら予定を閉じる、という体験がまだ書かれていません。反例は性質の書き方の甘さも示しています。遮断も、予定の正当な終わり方の1つです。
+
+### 補充完了を足して直す
+
+コピーに、予定を閉じるユースケースを足しました。予定から通常へ戻し、補充予定日を空にします。
+
+```rdra
+usecase CompleteRestock "Complete Restock"
+
+contains(BucStoreRestock, CompleteRestock)
+displays(CompleteRestock, StoreMaintenanceScreen)
+updates(CompleteRestock, Store)
+transitions(CompleteRestock, Store.restock_status, scheduled -> normal)
+sets(CompleteRestock, Store.next_restock_date == null)
+requires_permission(CompleteRestock, StoreMaintenanceWrite)
+requires_medium(CompleteRestock, OpsConsole)
+```
+
+性質は、完了か遮断で終わる、に書き直しました。`.fair(CompleteRestock)` は、完了が店舗ごとに放置されないことを仮定します。
+
+```rdra
+property ScheduledEnds "予定した補充は、完了か遮断で終わる"
+  leads_to(Store.restock_status == scheduled, Store.restock_status in (normal, blocked)).fair(CompleteRestock)
+```
+
+今度は、すべてが `ok` で、2つの規則も証明されました。性質が置いた仮定は、出力に書き出されます。
+
+```text
+  ScheduledEnds assumes weak fairness per instance on CompleteRestock
+...
+property BlockedStaysBlocked (BFS on its cone): ok
+property DateBeforeBlock (BFS on its cone): ok
+proof: 2 proved, 0 unproved, 0 out of scope
+Cone_Forbidden_Store_0 [Forbidden_Store_0, Inv_Store_0]: ok (9 states)
+Cone_ScheduledEnds [ScheduledEnds]: ok (9 states)
+result: ok
+OK: no errors within 2 instances per entity, Int 0..5; 2 of 2 rules proved for any number of rows, in the whole model
+```
+
+完了を足しても、`BlockedStaysBlocked` と `DateBeforeBlock` は崩れていません。完了は予定からしか出ないので遮断には触れず、次の予定は再び日付を入れるからです。
+
+### 公平性が要る理由
+
+`.fair(CompleteRestock)` を外して `verify` すると、反例が出ます。
+
+```text
+error[ScheduledEnds]: property ScheduledEnds is violated: its leads_to trigger holds for Store#1 after step 1, and its goal never holds from then on
+  counterexample (3 steps):
+    start
+         + Store#1 (restock_status=normal)
+         + Store#2 (restock_status=normal)
+    1. ChangeNextRestockDate [Store#1]
+         Store#1.restock_status: normal -> scheduled
+    2. ChangeNextRestockDate [Store#2]
+         Store#2.restock_status: normal -> scheduled
+    3. CompleteRestock [Store#2]
+         Store#2.restock_status: scheduled -> normal
+    then loops back to step 2
+```
+
+店舗2が予定と完了を繰り返すあいだ、店舗1は予定のまま放っておかれます。`.fair` の無い `leads_to` が仮定するのは、何かの手順がいずれ進むことだけです。店舗2が進み続ければ、その仮定は満たされます。`.fair(CompleteRestock)` は、店舗ごとに、完了できる状態が続くならいずれ完了する、と仮定します。この反例は店舗が2つないと起きないので、1インスタンスの `check` では見つかりません。
 
 ## 文書の材料を出す
 
@@ -838,7 +978,7 @@ Error: --code needs an rdra.toml with a [code.rust], [code.go] or [code.ts] tabl
 
 ## 出典
 
-段階を追うコマンドは2026-11-29に実行しました。文書向けの図は2026-11-30に、同じ `rdra-ish 3.0.0` で取りました。バイナリは手元でビルドしたリリース版です。記事の画像は、`3b92f04f` からビルドしたバイナリで全段階の図を出し直し、Mermaid CLI 11.17.1でSVGにしたものです。サンプルのファイルは変更していません。反例用のモデルは `/tmp` に置いたコピーで、遮断の `sets` を1行だけ消しています。画面をまたぐ例も、段階2のコピーに7行足したものです。トランザクションの例は、段階7のコピーに補充指示と2通りのAPIを足したものです。`verify`、TLC、サービスの `check --code=build` と `run` は実行していません。
+段階を追うコマンドは2026-11-29に実行しました。文書向けの図は2026-11-30に、同じ `rdra-ish 3.0.0` で取りました。バイナリは手元でビルドしたリリース版です。記事の画像は、`3b92f04f` からビルドしたバイナリで全段階の図を出し直し、Mermaid CLI 11.17.1でSVGにしたものです。サンプルのファイルは変更していません。反例用のモデルは `/tmp` に置いたコピーで、遮断の `sets` を1行だけ消しています。画面をまたぐ例も、段階2のコピーに7行足したものです。トランザクションの例は、段階7のコピーに補充指示と2通りのAPIを足したものです。`verify` の例も段階7のコピーで、z3 4.8.12を使いました。TLC、サービスの `check --code=build` と `run` は実行していません。
 
 - 手順の正本は [段階的モデリング](/projects/rdra-ish/incremental-modeling/) と、upstreamの `skills/rdra-ish-write` です。
 - 段階ごとのファイルは [店舗補充管理の例](/projects/rdra-ish/examples/store-restock/) にあります。
