@@ -12,6 +12,7 @@ tags: [rdra-ish, modeling, how-to]
 <!-- derived-from #手順はいまの段階だけを足す -->
 <!-- derived-from #骨格だけでも図になる -->
 <!-- derived-from #次の問いが出る -->
+<!-- derived-from #段階2から5で層を重ねる -->
 <!-- derived-from #分かったところを検査する -->
 <!-- derived-from #体験を到達状態で見る -->
 <!-- derived-from #不変条件と突き合わせて直す -->
@@ -31,7 +32,7 @@ tags: [rdra-ish, modeling, how-to]
 
 ファイル一式は [店舗補充管理の例](/projects/rdra-ish/examples/store-restock/) にあります。この記事には写さず、どのコマンドで何が見えるかだけを追います。
 
-図はコマンドが出すMermaidを、読みやすいように描き直したSVGです。ノード、辺、ラベルは出力から変えていません。出力そのものは、各図の下の折りたたみに置きました。
+図はすべて、手元で `rdra-ish diagram --format mermaid` を実行し、その出力をMermaid CLIでSVGにしたものです。出力のヘッダには `model=` が入ります。値は `src` の絶対パスなので、画像化の前に削りました。それ以外は手を入れていません。
 
 ## 追う範囲
 
@@ -84,7 +85,7 @@ https://github.com/manji-0/rdra-ish-dsl/tree/3b92f04f/samples/incremental-order
 | 2 | 画面 `StoreMaintenanceScreen` |
 | 3 | `Store` と `Organization` への読み書き |
 | 4 | 管理API、システム、権限 `StoreMaintenanceWrite`、媒体 `OpsConsole` |
-| 5 | 列と、店舗から組織への `N:1` |
+| 5 | 列、店舗から組織への `N:1`、システムをまたぐ関係の `coordinates` |
 | 6 | 補充状態の遷移と、次回補充日の `sets`。遮断のユースケースもここ |
 | 7A / 7B | 遮断中は日付を持たない、予定中は日付がある |
 
@@ -121,48 +122,25 @@ Next: stage 1 BUC skeleton
     - Are any use cases triggered by a system event rather than a human actor?
 ```
 
-段階1では、運用担当と2つのユースケースを足します。画面とエンティティは、まだありません。ここでRDRAの図を出すと、分かっている層だけが描かれます。
+段階1では、アクター `OpsStaff` と2つのユースケースを足します。画面とエンティティは、まだありません。
+
+```rdra
+actor OpsStaff "Operations Staff"
+
+usecase ChangeNextRestockDate "Change Next Restock Date"
+usecase ChangeStoreParentOrganization "Change Store Parent Organization"
+
+performs(OpsStaff, BucStoreRestock)
+contains(BucStoreRestock, ChangeNextRestockDate)
+contains(BucStoreRestock, ChangeStoreParentOrganization)
+```
+ここでRDRAの図を出すと、分かっている層だけが描かれます。
 
 ```bash
 rdra-ish diagram step-1-buc-skeleton/src --kind rdra --format mermaid --buc BucStoreRestock
 ```
 
-```diagram-design rdra-ish-staged-rdra-step1
-```
-
-<details>
-<summary>コマンドの出力（Mermaid）</summary>
-
-```text
-%% rdra-ish diagram=rdra scope=buc:BucStoreRestock
-%% layers: value=システム価値 environment=システム外部環境 boundary=システム境界
-%% kinds: actor business buc usecase
-%% omitted: (none)
-flowchart LR
-  subgraph layer_value["システム価値"]
-    actor__OpsStaff(["Operations Staff"]):::actor
-  end
-  subgraph layer_environment["システム外部環境"]
-    business__StoreOperations[\"Store Operations"/]:::business
-    buc__BucStoreRestock["Maintain Store Restock"]:::buc
-  end
-  subgraph layer_boundary["システム境界"]
-    usecase__ChangeNextRestockDate("Change Next Restock Date"):::usecase
-    usecase__ChangeStoreParentOrganization("Change Store Parent Organization"):::usecase
-  end
-  actor__OpsStaff -.-> buc__BucStoreRestock
-  buc__BucStoreRestock --> business__StoreOperations
-  buc__BucStoreRestock --> usecase__ChangeNextRestockDate
-  buc__BucStoreRestock --> usecase__ChangeStoreParentOrganization
-  classDef actor fill:#ffe3e3,stroke:#c92a2a,color:#000;
-  classDef business fill:#d3f9d8,stroke:#2b8a3e,color:#000;
-  classDef buc fill:#d3f9d8,stroke:#2b8a3e,color:#000;
-  classDef usecase fill:#d0ebff,stroke:#1864ab,color:#000;
-```
-
-</details>
-
-出力のヘッダには `model=` も入ります。値は `src` の絶対パスなので、ここだけ外しています。辺は出力のままです。
+![段階1のRDRA図。システム価値にOperations Staff、システム外部環境にMaintain Store RestockとStore Operations、システム境界に2つのユースケースがある](../../assets/img/rdra-ish-staged/s1-rdra.svg)
 
 出力の先頭コメントが、レビューの範囲を示します。`scope` は `buc:BucStoreRestock` で、描いた種類はアクター、業務、BUC、ユースケースです。後の段階の層が図に無いのは、モデルへまだ書いていないからです。出力の実体はMermaidのテキストなので、段階ごとの差分を取ってレビューできます。
 
@@ -180,11 +158,229 @@ Next: stage 2 Screens
     - Which screen does the actor work on in each use case?
     - Which screen leads to which, and through which use case?
     - Which items on a screen does the actor enter or check, and which does the system fill in?
+    - Is any use case started by an event or timer, with no actor at a screen?
 ```
 
 ここで決めるのは画面です。列やAPIは、まだ問われません。`lint` の `stage-readiness` も同じ判定をinfoで出します。このモデルでは `BucStoreRestock stage 1 (next 2)` でした。coverage scoreは `68/100` でした。点数はモデルの大きさで割った準備度の目安で、検査の合否ではありません。
 
-段階4は、段階0の時点で既に `[x]` です。理由の行は `no use case invokes an API` で、呼ぶAPIが無いので条件を満たしている、という意味です。APIを足したあとの段階6では、表示が `2/2 invoked APIs belong to a system` に変わります。印の意味は、そのときモデルにある証拠を読めば分かります。
+段階4は、段階0の時点で既に `[x]` です。理由の行は `no use case invokes an API` で、呼ぶAPIが無いので条件を満たしている、という意味です。この印が段階3でどう効くかは、次の節で見ます。
+
+## 段階2から5で層を重ねる
+
+<!-- derived-from ../../projects/rdra-ish/incremental-modeling.md#stage一覧 -->
+
+ここからの4段階は、同じ流れを繰り返します。`next` が出したギャップを埋め、その段階の図で確かめ、もう一度 `next` を実行します。どの段階でも `check` は `OK` でした。
+
+### 段階2: 画面
+
+段階1の `next` が問うたのは、各ユースケースで操作する画面でした。このサンプルでは、2つのユースケースが同じ画面で行われます。足したのは画面1つと `displays` 2行です。
+
+```rdra
+screen StoreMaintenanceScreen "Store Maintenance"
+
+displays(ChangeNextRestockDate, StoreMaintenanceScreen)
+displays(ChangeStoreParentOrganization, StoreMaintenanceScreen)
+```
+
+画面が入ったので、UC複合図で確かめます。
+
+```bash
+rdra-ish diagram step-2-screens/src --kind usecase --format mermaid --buc BucStoreRestock
+```
+
+![段階2のUC複合図。Operations Staffから2つのユースケースへ点線が出て、どちらのユースケースもStore Maintenance画面へつながる](../../assets/img/rdra-ish-staged/s2-usecase.svg)
+
+Operations Staffから2つのユースケースへ点線が出ます。この辺はモデルに直接書いておらず、`performs(OpsStaff, BucStoreRestock)` とBUCの `contains` から導いたものです。出力では、各辺の直後の `%% derived` コメントがそう書いています。2つのユースケースは、どちらもStore Maintenanceへ届きます。データはまだ何も出てきません。
+
+`next` は段階2を `[x]` にし、段階3の問いを出します。
+
+```text
+Next: stage 3 Data touchpoints
+  Which data objects does each use case touch, and which does each screen show?
+  Gaps:
+    - buc BucStoreRestock: add `creates` / `reads` / `updates` / `deletes(UseCase, Entity)` for the data its use cases touch
+  Ask:
+    - Which business objects are created, read, updated, or deleted by each use case?
+    - Which entities does each screen show?
+    - Which nouns are logical data structures, and which are only business vocabulary?
+    - Which entities should be shared across multiple BUCs?
+```
+
+### 段階3: データの接触
+
+段階3では、エンティティを名前とキーだけで置き、ユースケースからの読み書きを直接書きます。列はまだ書きません。APIもまだ挟みません。
+
+```rdra
+entity Store "Store" {
+  id: Int @pk
+}
+
+entity Organization "Organization" {
+  id: Int @pk
+}
+
+shows(StoreMaintenanceScreen, Store)
+shows(StoreMaintenanceScreen, Organization)
+
+updates(ChangeNextRestockDate, Store)
+reads(ChangeStoreParentOrganization, Organization)
+updates(ChangeStoreParentOrganization, Store)
+```
+
+この段階の確認は、CRUDの表です。
+
+```bash
+rdra-ish csv step-3-data-touchpoints/src --kind matrix -o matrix.csv
+```
+
+```text
+UseCase,Organization,Store
+ChangeNextRestockDate,,U
+ChangeStoreParentOrganization,R,U
+```
+
+日付変更はStoreを更新するだけです。親組織変更は、Organizationを読んでStoreを更新します。同じ接触をロバストネス図で見ると、次のようになります。
+
+```bash
+rdra-ish diagram step-3-data-touchpoints/src --kind robustness --format mermaid --buc BucStoreRestock
+```
+
+![段階3のロバストネス図。Store Maintenance画面から2つのユースケースへ進み、日付変更はStoreをU、親組織変更はOrganizationをR、StoreをUで触る](../../assets/img/rdra-ish-staged/s3-robustness.svg)
+
+この段階では、どちらのユースケースもエンティティを直接触ります。制御はすべてユースケースにあります。段階7の図と比べると、親組織変更の形の違いが分かります。
+
+`next` は、この段階3のモデルを段階4と判定します。どのユースケースもAPIを呼ばないので、段階4のゲートは「呼んでいるAPIがシステムに属する」を空のまま満たします。次に開くのは段階5で、ギャップは2つのエンティティの列です。
+
+```text
+BucStoreRestock "Maintain Store Restock": stage 4 API and access boundary
+  ...
+  [x] 4  API and access boundary  no use case invokes an API
+  [ ] 5  Entity structure         0/2 entities have a column beyond their keys (2 notes)
+
+Next: stage 5 Entity structure
+  ...
+  Notes:
+    - entity Store: Store has no `relate` to another entity this BUC touches: standalone, or owned by one of them?
+    - entity Organization: Organization has no `relate` to another entity this BUC touches: standalone, or owned by one of them?
+```
+
+APIが要らないBUCなら、このまま段階5へ進めます。このサンプルは、店舗と組織を別々のシステムが持つという要求があるので、段階4を明示的に書きます。
+
+### 段階4: APIと権限の境界
+
+段階4では、親組織変更をAPI越しにします。店舗はStore Admin System、組織はOrganization Systemが持ちます。日付変更は、ユースケースがStoreを直接更新するまま残します。
+
+```rdra
+api StoreAdminApi "Store Admin API"
+api OrganizationLookupApi "Organization Lookup API"
+system StoreAdminSystem "Store Admin System"
+system OrganizationSystem "Organization System"
+
+contains(StoreAdminSystem, StoreAdminApi)
+contains(OrganizationSystem, OrganizationLookupApi)
+invokes(ChangeStoreParentOrganization, StoreAdminApi)
+invokes(ChangeStoreParentOrganization, OrganizationLookupApi)
+updates(StoreAdminApi, Store)
+reads(OrganizationLookupApi, Organization)
+```
+
+段階3でユースケースに書いた親組織変更の `reads` と `updates` は消し、APIの `reads` と `updates` に置き換えました。権限と媒体もここで足します。
+
+```rdra
+medium OpsConsole "Operations Console"
+permission StoreMaintenanceWrite "Store Maintenance Write"
+
+belongs(BucStoreRestock, StoreOperations).by(OpsConsole)
+has_permission(OpsStaff, StoreMaintenanceWrite)
+requires_permission(ChangeNextRestockDate, StoreMaintenanceWrite)
+requires_medium(ChangeNextRestockDate, OpsConsole)
+requires_permission(ChangeStoreParentOrganization, StoreMaintenanceWrite)
+requires_medium(ChangeStoreParentOrganization, OpsConsole)
+requires_permission(StoreAdminApi, StoreMaintenanceWrite)
+```
+
+ロバストネス図は、親組織変更のユースケースのノードが消え、2つのAPIに分かれます。
+
+```bash
+rdra-ish diagram step-4-api-access-boundary/src --kind robustness --format mermaid --buc BucStoreRestock
+```
+
+![段階4のロバストネス図。親組織変更はStore Admin APIとOrganization Lookup APIへ分かれ、日付変更はユースケースのままStoreを更新する](../../assets/img/rdra-ish-staged/s4-robustness.svg)
+
+この図は、段階7の図から遮断のユースケースを除いたものと同じです。図の読み方は [PRDに貼る図](#prdに貼る図) で詳しく扱います。`next` の段階4の行は、`2/2 invoked APIs belong to a system` に変わりました。
+
+画面ごとの制約は手で書きません。ユースケースとAPIに書いた権限と媒体から、画面を通る分を導きます。
+
+```bash
+rdra-ish csv step-4-api-access-boundary/src --kind screen-constraints -o screen-constraints.csv
+```
+
+```text
+screen_id,usecase_id,api_id,required_permissions,required_media
+StoreMaintenanceScreen,ChangeNextRestockDate,,StoreMaintenanceWrite,OpsConsole
+StoreMaintenanceScreen,ChangeStoreParentOrganization,OrganizationLookupApi,StoreMaintenanceWrite,OpsConsole
+StoreMaintenanceScreen,ChangeStoreParentOrganization,StoreAdminApi,StoreMaintenanceWrite,OpsConsole
+```
+
+アクター側の権限の過不足は、`actor-permission-audit` で見ます。Operations Staffが持つ `StoreMaintenanceWrite` は、2つのユースケースと、親組織変更からStore Admin APIへの経路で要ります。持っていて要るので、`status` は `ok` です。
+
+```text
+actor_id,actor_label,permission_id,permission_label,assigned,required,status,required_usecase_ids,required_api_paths
+OpsStaff,Operations Staff,StoreMaintenanceWrite,Store Maintenance Write,true,true,ok,ChangeNextRestockDate|ChangeStoreParentOrganization,ChangeStoreParentOrganization->StoreAdminApi
+```
+
+持っていない権限は `missing` に、持っていても使わない権限は `excess` になります。
+
+### 段階5: エンティティの構造
+
+段階5では、列と関係を足します。店舗と組織はどちらもコードで識別するので、`code` を `@unique` にしました。店舗は1つの組織に属します。
+
+```rdra
+entity Store "Store" {
+  id: Int @pk
+  code: String @unique
+  name: String
+}
+
+entity Organization "Organization" {
+  id: Int @pk
+  code: String @unique
+  name: String
+}
+
+relate(Store, Organization, N:1)
+```
+
+この `relate` は、Store Admin SystemとOrganization Systemの境界をまたぎます。そこで、親組織変更がこの関係の整合を保つことを `coordinates` で書きます。`coordinates` を書いたユースケースは、両側のシステムで、そのエンティティを操作するAPIを呼んでいなければなりません。親組織変更は2つのAPIを呼んでいるので、この条件を満たします。
+
+```rdra
+coordinates(ChangeStoreParentOrganization, Store, Organization)
+```
+
+ER図で、列と多重度を確かめます。
+
+```bash
+rdra-ish diagram step-5-entity-structure/src --kind er --format mermaid --buc BucStoreRestock
+```
+
+![段階5のER図。Storeはid、code、name、organization_id、Organizationはid、code、nameを持ち、StoreがOrganizationを0以上対1で参照する](../../assets/img/rdra-ish-staged/s5-er.svg)
+
+`organization_id` は `relate` から導いた外部キーで、手では書いていません。段階7のERとの違いは、補充状態の2列が無いことだけです。
+
+`next` は段階5を `[x]` にし、段階6の問いを出します。ギャップは、状態を表す `Enum` の列と、それを動かす `transitions` です。`check` のinfoが2件、`NoCreationPath_Organization` と `NoCreationPath_Store` として付いています。どちらのエンティティにも `creates` が無い、という知らせです。
+
+```text
+Next: stage 6 Lifecycle
+  Which states and event-triggered BUC entries are reachable through the BUCs?
+  Gaps:
+    - buc BucStoreRestock: add a lifecycle `Enum` column to the entity whose state BucStoreRestock changes, and `transitions` for the use case that moves it
+  Ask:
+    - Which Enum column and variants represent lifecycle state?
+    - Which use case causes each state change?
+    ...
+```
+
+段階6では、`restock_status` と `next_restock_date` の列、遷移、遮断のユースケースを足します。その結果は、次の次の節の [体験を到達状態で見る](#体験を到達状態で見る) にあります。
 
 ## 分かったところを検査する
 
@@ -235,10 +431,15 @@ sets(BlockScheduledRestock, Store.next_restock_date == null)
 
 `blocked` かつ `null` へのwitnessは2歩です。初期値は `normal` と `null` で、`creates` が無いので列の既定値から始めます。infoの `NoCreationPath_Store` はそのことを示します。1歩目の日付変更で `scheduled` かつ `present` になり、2歩目の遮断で `blocked` になって日付が `null` に戻ります。
 
-VIA列は、そのwitness経路に現れたユースケースです。`blocked` の行に日付変更も並ぶのは、経路の1歩目だからです。遮断へ入る辺は、遮断のユースケースの1本だけです。状態図にすると次のようになります。コマンドの出力は、後の [DDに貼る図](#ddに貼る図) で示します。
+VIA列は、そのwitness経路に現れたユースケースです。`blocked` の行に日付変更も並ぶのは、経路の1歩目だからです。遮断へ入る辺は、遮断のユースケースの1本だけです。状態図で確かめます。
 
-```diagram-design rdra-ish-staged-state
+```bash
+rdra-ish diagram step-6-lifecycle/src --kind state --format mermaid --entity Store
 ```
+
+![Store.restock_statusの状態図。normalからChange Next Restock Dateでscheduledへ、Block Scheduled Restockでblockedへ進み、blockedで終わる](../../assets/img/rdra-ish-staged/s6-state.svg)
+
+`blocked` だけ色が違うのは、出力で `stateend` のクラスが付いているからです。外へ出る遷移が無い状態、という意味です。
 
 届かないマスは3つです。`normal` で日付があるマス、`scheduled` で日付が無いマス、`blocked` で日付があるマスです。次の節で足す規則が名指しするのは、後の2つです。`normal` で日付があることは禁止されていません。届かない、というだけです。
 
@@ -285,58 +486,19 @@ FAIL: 1 error, 0 warnings in the selected scope, within 1 instance per entity, I
 
 ここからは、モデルから文書の材料を出します。文章そのものを書いてくれるわけではなく、貼れる図と表が出ます。ここでは、要求の図をPRD（プロダクト要求文書）に、設計の図をDD（設計文書）に貼る想定です。
 
-どの図も `--format mermaid` で出したものを、SVGに描き直して載せます。シーケンスとERも、同じように描き直しました。
-
 ### PRDに貼る図
 
 <!-- derived-from #骨格だけでも図になる -->
 
-段階7まで揃ったモデルで、まずロバストネス図を出します。ヘルプの説明では、ICONIXのboundary、control、entityを、アクターを起点に描く図です。
+段階7まで揃ったモデルで、まずロバストネス図を出します。ICONIXのboundary、control、entityを、アクターを起点に描く図です。
 
 ```bash
 rdra-ish diagram step-7-business-rules/src --kind robustness --format mermaid --buc BucStoreRestock
 ```
 
-```diagram-design rdra-ish-staged-robustness
-```
+![段階7のロバストネス図。Operations StaffからStore Maintenance画面を経て、2つのユースケースと2つのAPIへ進み、StoreとOrganizationに届く](../../assets/img/rdra-ish-staged/s7-robustness.svg)
 
-<details>
-<summary>コマンドの出力（Mermaid）</summary>
-
-```text
-%% rdra-ish diagram=robustness scope=buc:BucStoreRestock
-%% kinds: actor screen api usecase entity
-%% omitted: buc medium permission
-flowchart LR
-  actor__OpsStaff(["Operations Staff"]):::actor
-  screen__StoreMaintenanceScreen["Store Maintenance"]:::screen
-  api__OrganizationLookupApi{{"Organization Lookup API"}}:::api
-  api__StoreAdminApi{{"Store Admin API"}}:::api
-  usecase__BlockScheduledRestock("Block Scheduled Restock"):::usecase
-  usecase__ChangeNextRestockDate("Change Next Restock Date"):::usecase
-  entity__Organization[("Organization")]:::entity
-  entity__Store[("Store")]:::entity
-  actor__OpsStaff --> screen__StoreMaintenanceScreen
-  api__OrganizationLookupApi -->|R| entity__Organization
-  api__StoreAdminApi -->|U| entity__Store
-  screen__StoreMaintenanceScreen -->|Block Scheduled Restock| usecase__BlockScheduledRestock
-  screen__StoreMaintenanceScreen -->|Change Next Restock Date| usecase__ChangeNextRestockDate
-  screen__StoreMaintenanceScreen -->|Change Store Parent Organization| api__OrganizationLookupApi
-  screen__StoreMaintenanceScreen -->|Change Store Parent Organization| api__StoreAdminApi
-  usecase__BlockScheduledRestock -->|U| entity__Store
-  usecase__ChangeNextRestockDate -->|U| entity__Store
-  classDef actor fill:#ffe3e3,stroke:#c92a2a,color:#000;
-  classDef screen fill:#e5dbff,stroke:#5f3dc4,color:#000;
-  classDef api fill:#c5f6fa,stroke:#0b7285,color:#000;
-  classDef usecase fill:#d0ebff,stroke:#1864ab,color:#000;
-  classDef entity fill:#fff9db,stroke:#5c940d,color:#000;
-```
-
-</details>
-
-ヘッダの `model=` は、前と同じ理由で外しています。
-
-左から見ていきます。形は種類ごとに違い、アクターは両端が丸い形、画面は四角、ユースケースは角丸、APIは六角形、エンティティは円筒です。コマンドのMermaidも同じ形を使います。
+左から見ていきます。形は種類ごとに違い、アクターは両端が丸い形、画面は四角、ユースケースは角丸、APIは六角形、エンティティは円筒です。
 
 アクターのOperations Staffから、画面Store Maintenanceへ辺が伸びます。境界は、この画面です。画面から出る辺のラベルは、ユースケース名です。日付変更と遮断は、角丸のユースケースへ進みます。親組織変更は、Store Admin APIとOrganization Lookup APIの2本に分かれます。
 
@@ -352,29 +514,7 @@ Rは読み、Uは更新です。Organization Lookup APIはOrganizationを読み�
 rdra-ish diagram step-7-business-rules/src --kind context --format mermaid --buc BucStoreRestock
 ```
 
-```diagram-design rdra-ish-staged-context
-```
-
-<details>
-<summary>コマンドの出力（Mermaid）</summary>
-
-```text
-%% rdra-ish diagram=context scope=buc:BucStoreRestock
-%% kinds: actor system
-%% omitted: buc permission
-flowchart LR
-  actor__OpsStaff(["Operations Staff"]):::actor
-  system__OrganizationSystem["Organization System"]:::system
-  system__StoreAdminSystem["Store Admin System"]:::system
-  actor__OpsStaff -.->|Maintain Store Restock| system__OrganizationSystem
-  %% derived actor__OpsStaff -> system__OrganizationSystem via buc__BucStoreRestock
-  actor__OpsStaff -.->|Maintain Store Restock| system__StoreAdminSystem
-  %% derived actor__OpsStaff -> system__StoreAdminSystem via buc__BucStoreRestock
-  classDef actor fill:#ffe3e3,stroke:#c92a2a,color:#000;
-  classDef system fill:#c5f6fa,stroke:#0b7285,color:#000;
-```
-
-</details>
+![コンテキスト図。Operations StaffからOrganization SystemとStore Admin Systemへ、Maintain Store Restockのラベル付きの点線が出る](../../assets/img/rdra-ish-staged/s7-context.svg)
 
 Operations Staffから、Organization SystemとStore Admin Systemへ点線が2本出ます。ラベルはBUC名のMaintain Store Restockです。出力では各辺の直後に `%% derived` のコメントがあり、経由したBUCが `buc__BucStoreRestock` だと書いてあります。外部システムとのイベントは、このモデルにありません。
 
@@ -384,35 +524,19 @@ Operations Staffから、Organization SystemとStore Admin Systemへ点線が2�
 rdra-ish diagram step-7-business-rules/src --kind business --format mermaid --buc BucStoreRestock
 ```
 
-```diagram-design rdra-ish-staged-business
-```
+![業務の図。Store Operationsの箱の中にMaintain Store Restockが1つある](../../assets/img/rdra-ish-staged/s7-business.svg)
 
-<details>
-<summary>コマンドの出力（Mermaid）</summary>
+箱は1つで、中のBUCも1つです。説明文は出力の `%% desc` コメントにあり、図の箱には出ません。業務の説明は補充計画と店舗マスタの保守、BUCの説明は補充日と所属組織を運用上正しく保つこと、です。BUC間の受け渡しの辺は、運ぶイベントが無いと出ません。このサンプルはBUCが1つなので、その辺もありません。
 
-```text
-%% rdra-ish diagram=business scope=buc:BucStoreRestock
-%% kinds: business buc
-%% omitted: actor medium permission usecase screen api entity
-flowchart LR
-  subgraph business__StoreOperations["Store Operations"]
-    %% desc business__StoreOperations: Store operations owns restock planning and store master maintenance.
-    buc__BucStoreRestock["Maintain Store Restock"]:::buc
-    %% desc buc__BucStoreRestock: Keep restock dates and store organization assignments operationally correct.
-  end
-  classDef business fill:#d3f9d8,stroke:#2b8a3e,color:#000;
-  classDef buc fill:#d3f9d8,stroke:#2b8a3e,color:#000;
-```
-
-</details>
-
-箱は1つで、中のBUCも1つです。説明文は出力の `%% desc` コメントにあり、Mermaidとして描くと箱には出ません。上の図では、そのコメントを箱に書き入れました。業務の説明は補充計画と店舗マスタの保守、BUCの説明は補充日と所属組織を運用上正しく保つこと、です。BUC間の受け渡しの辺は、運ぶイベントが無いと出ません。このサンプルはBUCが1つなので、その辺もありません。
-
-`--kind usecase` はUC複合図です。段階7では画面、エンティティ、3つの状態が乗ります。段階1のRDRA図を育てた先の図です。ノードが多いので、コマンドだけ置きます。`--actor OpsStaff` で実行すると、範囲はこのアクターが行う3つのユースケースになりました。
+段階2で使ったUC複合図も、段階7まで来るとエンティティと状態が乗ります。`--buc` の代わりに `--actor OpsStaff` で範囲を決めると、このアクターが行う3つのユースケースが対象になります。
 
 ```bash
 rdra-ish diagram step-7-business-rules/src --kind usecase --format mermaid --actor OpsStaff
 ```
+
+![段階7のUC複合図。Operations Staffから3つのユースケースへ点線が出て、ユースケースから画面、Store、Organization、状態scheduledとblockedへ辺が出る](../../assets/img/rdra-ish-staged/s7-usecase.svg)
+
+日付変更と遮断からは、`transitions` の辺が状態 `scheduled` と `blocked` へ伸びます。`normal` へ入る辺は無く、初期状態として置かれているだけです。親組織変更の `reads` と `updates` は、ユースケースに直接書いたものではありません。段階4でAPIへ移した読み書きを、`invokes` をたどってユースケースへ寄せたものです。出力ではそれぞれの辺の後に、`%% derived ... via api__OrganizationLookupApi` のように経由したAPIが書いてあります。図では `omitted` にAPIが入っているので、APIのノードは出ません。
 
 要求の図と業務フローは、このサンプルでは空です。目標もフローのステップも書いていないからです。`--kind flow` の終了コードは0で、標準エラーは次のとおりです。
 
@@ -432,53 +556,7 @@ note: nothing to draw: the model declares nothing --kind flow draws in this scop
 rdra-ish diagram step-7-business-rules/src --kind sequence --format mermaid --buc BucStoreRestock
 ```
 
-```diagram-design rdra-ish-staged-sequence
-```
-
-<details>
-<summary>コマンドの出力（Mermaid）</summary>
-
-```text
-%% rdra-ish diagram=sequence scope=buc:BucStoreRestock
-%% kinds: actor screen usecase api entity
-%% omitted: buc medium permission
-sequenceDiagram
-  actor actor__OpsStaff as Operations Staff
-  participant screen__StoreMaintenanceScreen as Store Maintenance
-  participant usecase__ChangeNextRestockDate as Change Next Restock Date
-  participant api__StoreAdminApi as Store Admin API
-  participant api__OrganizationLookupApi as Organization Lookup API
-  participant usecase__BlockScheduledRestock as Block Scheduled Restock
-  participant entity__Store as Store
-  participant entity__Organization as Organization
-  Note over screen__StoreMaintenanceScreen: 1. Change Next Restock Date
-  actor__OpsStaff ->> screen__StoreMaintenanceScreen: Change Next Restock Date
-  screen__StoreMaintenanceScreen ->> usecase__ChangeNextRestockDate: Change Next Restock Date
-  alt Store.restock_status == normal
-    usecase__ChangeNextRestockDate ->> entity__Store: update restock_status normal -> scheduled, next_restock_date=set
-    usecase__ChangeNextRestockDate -->> screen__StoreMaintenanceScreen: done
-  else guard fails
-    usecase__ChangeNextRestockDate -->> screen__StoreMaintenanceScreen: rejected
-  end
-  Note over screen__StoreMaintenanceScreen: 2. Change Store Parent Organization
-  actor__OpsStaff ->> screen__StoreMaintenanceScreen: Change Store Parent Organization
-  screen__StoreMaintenanceScreen ->> api__StoreAdminApi: Store Admin API
-  screen__StoreMaintenanceScreen ->> api__OrganizationLookupApi: Organization Lookup API
-  api__StoreAdminApi ->> entity__Store: update
-  api__OrganizationLookupApi ->> entity__Organization: read
-  api__StoreAdminApi -->> screen__StoreMaintenanceScreen: done
-  Note over screen__StoreMaintenanceScreen: 3. Block Scheduled Restock
-  actor__OpsStaff ->> screen__StoreMaintenanceScreen: Block Scheduled Restock
-  screen__StoreMaintenanceScreen ->> usecase__BlockScheduledRestock: Block Scheduled Restock
-  alt Store.restock_status == scheduled
-    usecase__BlockScheduledRestock ->> entity__Store: update restock_status scheduled -> blocked, next_restock_date=null
-    usecase__BlockScheduledRestock -->> screen__StoreMaintenanceScreen: done
-  else guard fails
-    usecase__BlockScheduledRestock -->> screen__StoreMaintenanceScreen: rejected
-  end
-```
-
-</details>
+![BucStoreRestockのシーケンス図。日付変更、親組織変更、遮断の3つが番号付きで並ぶ](../../assets/img/rdra-ish-staged/s7-sequence.svg)
 
 1番は日付変更です。画面からユースケースへ渡り、`restock_status` が `normal` のときだけStoreを更新します。状態を `scheduled` にし、`next_restock_date` を設定します。ガードに外れるとrejectedが返ります。
 
@@ -494,34 +572,7 @@ sequenceDiagram
 rdra-ish diagram step-7-business-rules/src --kind er --format mermaid --buc BucStoreRestock
 ```
 
-```diagram-design rdra-ish-staged-er
-```
-
-<details>
-<summary>コマンドの出力（Mermaid）</summary>
-
-```text
-%% rdra-ish diagram=er scope=buc:BucStoreRestock
-%% kinds: entity
-%% omitted: (none)
-erDiagram
-  Organization {
-    Int id PK
-    String code
-    String name
-  }
-  Store {
-    Int id PK
-    String code
-    String name
-    Enum restock_status
-    DateTime next_restock_date
-    Int organization_id FK
-  }
-  Store }o--|| Organization : ""
-```
-
-</details>
+![段階7のER図。StoreがOrganizationを0以上対1で参照する](../../assets/img/rdra-ish-staged/s7-er.svg)
 
 Store側が0以上、Organization側がちょうど1です。出力では関係のラベルは空です。`organization_id` は `relate(Store, Organization, N:1)` から導いた外部キーで、手では書いていません。状態の値はこの図に乗らず、列の型だけが出ます。
 
@@ -531,58 +582,11 @@ Store側が0以上、Organization側がちょうど1です。出力では関係�
 rdra-ish diagram step-7-business-rules/src --kind information --format mermaid --buc BucStoreRestock
 ```
 
-```diagram-design rdra-ish-staged-information
-```
-
-<details>
-<summary>コマンドの出力（Mermaid）</summary>
-
-```text
-%% rdra-ish diagram=information scope=buc:BucStoreRestock
-%% kinds: entity statemodel
-%% omitted: columns usecase screen api
-flowchart LR
-  entity__Organization[("Organization")]:::entity
-  entity__Store[("Store")]:::entity
-  statemodel__Store_restock_status[["Store.restock_status"]]:::statemodel
-  entity__Store ---|N:1| entity__Organization
-  entity__Store -.-> statemodel__Store_restock_status
-  classDef entity fill:#fff9db,stroke:#5c940d,color:#000;
-  classDef statemodel fill:#fff9db,stroke:#5c940d,color:#000;
-```
-
-</details>
+![情報モデル。StoreとOrganizationがN:1で、Storeから状態モデルStore.restock_statusへ点線が出る](../../assets/img/rdra-ish-staged/s7-information.svg)
 
 StoreとOrganizationはN:1です。Storeから状態モデル `Store.restock_status` へ点線が伸びます。ERで見た外部キーと、さきほどの状態図が、ここで1枚につながります。
 
-状態図は、[体験を到達状態で見る](#体験を到達状態で見る) に載せた図と同じです。コマンドの出力には状態id、凡例、`classDef` が入ります。ここでは出力をそのまま置きます。`model=` は外しています。
-
-```bash
-rdra-ish diagram step-7-business-rules/src --kind state --format mermaid --entity Store
-```
-
-```text
-%% rdra-ish diagram=state scope=entity:Store
-%% kinds: statemodel state usecase
-%% omitted: (none)
-%% legend: stateunreachable = no reachable state holds it, statedeadlock = an instance cannot leave it, stateend = no transition out
-stateDiagram-v2
-  state "Store.restock_status" as statemodel__Store_restock_status {
-    [*] --> state__Store_normal
-    state "normal" as state__Store_normal
-    state "scheduled" as state__Store_scheduled
-    state "blocked" as state__Store_blocked
-    %% transition usecase__ChangeNextRestockDate
-    state__Store_normal --> state__Store_scheduled : Change Next Restock Date
-    %% transition usecase__BlockScheduledRestock
-    state__Store_scheduled --> state__Store_blocked : Block Scheduled Restock
-    state__Store_blocked --> [*]
-  }
-  classDef stateend fill:#dfd,stroke:#383,color:#141
-  class state__Store_blocked stateend
-```
-
-`blocked` には `stateend` が付いています。外へ出る遷移が無い、という意味です。遷移は、上の節の図と同じ4本です。
+状態図は、[体験を到達状態で見る](#体験を到達状態で見る) に載せた図と同じです。段階6と段階7で出力は変わりません。
 
 画面遷移図は、ノードが1つです。
 
@@ -590,22 +594,7 @@ stateDiagram-v2
 rdra-ish diagram step-7-business-rules/src --kind screen --format mermaid --buc BucStoreRestock
 ```
 
-```diagram-design rdra-ish-staged-screen
-```
-
-<details>
-<summary>コマンドの出力（Mermaid）</summary>
-
-```text
-%% rdra-ish diagram=screen scope=buc:BucStoreRestock
-%% kinds: screen
-%% omitted: usecase entity
-flowchart LR
-  screen__StoreMaintenanceScreen["Store Maintenance"]:::screen
-  classDef screen fill:#e5dbff,stroke:#5f3dc4,color:#000;
-```
-
-</details>
+![画面遷移図。Store Maintenanceの1ノードだけ](../../assets/img/rdra-ish-staged/s7-screen.svg)
 
 `navigates` が無いので、実線の遷移は出ません。業務上の順番を表す破線は、業務フローから描かれます。フローも無いので、破線も出ません。画面が1枚だけのモデルでは、遷移図はこうなります。
 
@@ -706,7 +695,7 @@ export function blockScheduledRestock(
 ): Result<BlockScheduledRestockResult, BlockScheduledRestockError>;
 ```
 
-検査の材料は、同じコマンドに `--conformance` を付けると出ます。今回は7本のトレースに、5つの移動すべてと、拒否される呼び出し7件が入りました。カバレッジの出力は、モデルとの等価ではなく、境界つきの適合だと自ら断っています。トレースの店舗は、到達状態と同じ3つを通ります。`normal` で日付なし、`scheduled` で日付あり、`blocked` で日付なしの順で、呼び出しは日付変更、遮断の順です。
+検査の材料は、同じコマンドに `--conformance` を付けると出ます。今回は7本のトレースに、5つの移動すべてと、拒否される呼び出し7件が入りました。カバレッジの1行目に書いたとおり、これはモデルとの等価ではなく、境界つきの適合です。トレースの店舗は、到達状態と同じ3つを通ります。`normal` で日付なし、`scheduled` で日付あり、`blocked` で日付なしの順で、呼び出しは日付変更、遮断の順です。
 
 ```text
 coverage of traces.txt: bounded conformance to the model, not equivalence
@@ -722,11 +711,11 @@ coverage of traces.txt: bounded conformance to the model, not equivalence
 Error: --code needs an rdra.toml with a [code.rust], [code.go] or [code.ts] table; this model has no rdra.toml
 ```
 
-ヘルプが互換性の対象にするのは、`check` が通るモデルに対するTypeScriptの状態、行、id、値の集合、スカラーです。遷移関数、規則の関数、`--conformance`、`check --code`、RustとGoは実験的で、リリースごとに変わりえます。
+互換性を保つのは、`check` が通るモデルから出したTypeScriptの状態、行、id、値の集合、スカラーです。遷移関数、規則の関数、`--conformance`、`check --code`、RustとGoは実験的で、リリースごとに変わりえます。
 
 ## 出典
 
-段階を追うコマンドは2026-11-29に実行しました。文書向けの図は2026-11-30に、同じ `rdra-ish 3.0.0` で取りました。バイナリは手元でビルドしたリリース版です。サンプルのファイルは変更していません。反例用のモデルは `/tmp` に置いたコピーで、遮断の `sets` を1行だけ消しています。`verify`、TLC、サービスの `check --code=build` と `run` は実行していません。
+段階を追うコマンドは2026-11-29に実行しました。文書向けの図は2026-11-30に、同じ `rdra-ish 3.0.0` で取りました。バイナリは手元でビルドしたリリース版です。記事の画像は、`3b92f04f` からビルドしたバイナリで全段階の図を出し直し、Mermaid CLI 11.17.1でSVGにしたものです。サンプルのファイルは変更していません。反例用のモデルは `/tmp` に置いたコピーで、遮断の `sets` を1行だけ消しています。`verify`、TLC、サービスの `check --code=build` と `run` は実行していません。
 
 - 手順の正本は [段階的モデリング](/projects/rdra-ish/incremental-modeling/) と、upstreamの `skills/rdra-ish-write` です。
 - 段階ごとのファイルは [店舗補充管理の例](/projects/rdra-ish/examples/store-restock/) にあります。
