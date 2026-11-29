@@ -40,6 +40,13 @@ tags: [rdra-ish, modeling, how-to]
 
 サンプルは `samples/incremental-order` です。段階ごとにディレクトリが分かれ、各段階は独立した `src/` を持ちます。BUCは `BucStoreRestock`（Maintain Store Restock）です。業務は `StoreOperations` です。
 
+この記事では、BUC（ビジネスユースケース）とUC（ユースケース）を次の意味で使います。
+
+- BUCは、顧客に価値を届ける一連の体験です。このサンプルでは、店舗の補充予定日と所属組織を運用上正しく保つことが、その価値です。
+- UCは、BUCを構成する手続きのうち、それだけで意味を持ち、ほかのBUCからも再利用できる作用です。このサンプルでは、補充予定日の変更、親組織の変更、補充の遮断の3つです。
+
+1つのBUCは複数のUCを `contains` で束ねます。同じUCが複数のBUCに入ることもあります。
+
 ```text
 samples/incremental-order/step-0-scope/src
 samples/incremental-order/step-1-buc-skeleton/src
@@ -586,7 +593,7 @@ requires_permission(RestockBlockApi, StoreMaintenanceWrite)
 invokes(BlockScheduledRestock, RestockBlockApi)
 ```
 
-ユースケース、画面、`transitions` と `sets`、規則は変えていません。利用者が見る操作は同じで、変えたのはコントローラ側の境界だけです。`check` は `OK` に戻ります。シーケンス図では、まとめたAPIにトランザクション境界のNoteが付きます。
+ユースケース、画面、`transitions` と `sets`、規則は変えていません。利用者が見る操作は同じで、変えたのはコントローラ側の境界だけです。`check` は `OK` に戻ります。シーケンス図では、まとめたAPIにトランザクション境界のNoteが付きます。分かれていた側のシーケンス図は、2つのAPIの呼び出しを1つの `alt` の中に並べるだけで、トランザクションが2つあることは図から読み取れません（これも直感に反するので、後日直すつもりです）。
 
 ```bash
 rdra-ish diagram tx-joined/src --kind sequence --format mermaid --usecase BlockScheduledRestock
