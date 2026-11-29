@@ -227,6 +227,8 @@ rdra-ish diagram step-2-multi-screen/src --kind usecase --format mermaid --buc B
 
 ![画面をまたぐ例のUC複合図。Change Store Parent OrganizationからOrganization Picker、Store List、Store Maintenanceへ点線が出て、Change Next Restock DateからはStore Maintenanceだけへ出る](../../assets/img/rdra-ish-staged/s2-multi-usecase.svg)
 
+ただし、このモデルでシーケンス図（`--kind sequence`）を出すと、親組織変更はStore Maintenanceだけを通ります。`navigates` で書いた画面の移り方は、シーケンスには出ません（これは直感に反するので、後日直すつもりです）。
+
 体験が複数のユースケースにまたがるときは、BUCに `flow` を書きます。`navigates` が無い画面の組には、フローが画面を訪れる順が破線で描かれます。
 
 以降の段階は、元のサンプルの1画面のまま進めます。
