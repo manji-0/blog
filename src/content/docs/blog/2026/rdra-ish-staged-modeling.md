@@ -519,7 +519,82 @@ error[Forbidden_Store_0]: invariant Forbidden_Store_0 is violated: forbidden sta
 FAIL: 1 error, 0 warnings in the selected scope, within 1 instance per entity, Int 0..5
 ```
 
-反例の2歩目には、日付の変更がありません。外した `sets` が効いていないことまで、反例から読み取れます。直し方は2つあります。体験側なら、外した1行を戻します。規則側なら、遮断中の日付を `forbidden` から外します。サンプルは体験側を採っています。1行を戻せば、`check` は再び `OK` になります。
+反例の2歩目には、日付の変更がありません。外した `sets` が効いていないことまで、反例から読み取れます。直し方は3つあります。
+
+1. 体験側で直す。外した1行を戻し、遮断で日付を消す。
+2. 規則側で直す。遮断中の日付を `forbidden` から外す。
+3. コントローラ側で直す。ユースケースやAPIの読み書きを1つのトランザクションにまとめる。利用者の体験と規則は変えずに済む。
+
+この反例は、遮断が日付を書かないこと自体が原因なので、1か2で直します。サンプルは体験側を採っています。1行を戻せば、`check` は再び `OK` になります。3が効くのは、書くべき値はすべて書いているのに、書き込みが複数のトランザクションに分かれ、その合間の状態が規則を破るときです。次の例で見ます。
+
+### コントローラ側でトランザクションにまとめる
+
+rdra-ishは、ユースケースの書き込みをトランザクションに分けて検査します。呼び出すAPIの書き込みは、APIごとに1つのトランザクションです。APIを通さない直接の書き込みは、`relate` のキーでつながるものが1つにまとまります。トランザクションが複数あるユースケースは、その数だけの手順として順に動きます。手順の合間の状態も、ほかの状態と同じく規則で検査します。合間には、ほかのユースケースが割り込むこともあります。
+
+段階7のコピーに、店舗ごとの補充指示 `RestockOrder` を足しました。遮断は、店舗を遮断にすると同時に、その店舗の補充指示を取り消します。規則は、遮断中の店舗に未処理の補充指示が残らないことです。
+
+```rdra
+entity RestockOrder "Restock Order" {
+  id: Int @pk
+  status: Enum(open, cancelled) @default(open)
+}
+
+relate(RestockOrder, Store, N:1)
+
+forbidden(Store, RestockOrder, Store.restock_status == blocked, RestockOrder.status == open).along(Store, RestockOrder)
+```
+
+遮断は、店舗をStore Admin APIで、補充指示を新しいRestock Order APIで書きます。遮断が直接書いていた `updates(BlockScheduledRestock, Store)` は、Store Admin APIの呼び出しに置き換えました。
+
+```rdra
+api RestockOrderApi "Restock Order API"
+contains(StoreAdminSystem, RestockOrderApi)
+updates(RestockOrderApi, RestockOrder)
+requires_permission(RestockOrderApi, StoreMaintenanceWrite)
+
+invokes(BlockScheduledRestock, StoreAdminApi)
+invokes(BlockScheduledRestock, RestockOrderApi)
+transitions(BlockScheduledRestock, RestockOrder.status, open -> cancelled)
+```
+
+遮断が書く値は、すべてそろっています。それでも `check` は終了コード1で反例を出します。infoの行と、行末のファイル位置は外しています。
+
+```text
+error[MultiForbidden_Store_0]: invariant MultiForbidden_Store_0 is violated: multi-entity forbidden state is reachable across [Store, RestockOrder]: Store.restock_status=blocked AND RestockOrder.status=open witnessed by Store(restock_status=blocked); RestockOrder(status=open)
+  counterexample (2 steps):
+    start
+         + RestockOrder#1 (status=open, owner Store=Store#1)
+         + Store#1 (restock_status=normal)
+    1. ChangeNextRestockDate [Store#1]
+         Store#1.restock_status: normal -> scheduled
+    2. BlockScheduledRestock_1, transaction 1 of BlockScheduledRestock [Store#1]
+         Store#1.restock_status: scheduled -> blocked
+FAIL: 1 error, 0 warnings within 1 instance per entity, Int 0..5
+```
+
+2歩目の `BlockScheduledRestock_1, transaction 1 of BlockScheduledRestock` が、遮断の1つ目のトランザクションです。店舗はもう `blocked` ですが、補充指示を取り消す2つ目のトランザクションはまだ走っていません。この合間の状態が規則を破ります。日付の列は、この規則が読まないので反例に出ていません。
+
+直し方は、2つの書き込みを1つのAPIにまとめることです。
+
+```rdra
+api RestockBlockApi "Restock Block API"
+contains(StoreAdminSystem, RestockBlockApi)
+updates(RestockBlockApi, Store)
+updates(RestockBlockApi, RestockOrder)
+requires_permission(RestockBlockApi, StoreMaintenanceWrite)
+
+invokes(BlockScheduledRestock, RestockBlockApi)
+```
+
+ユースケース、画面、`transitions` と `sets`、規則は変えていません。利用者が見る操作は同じで、変えたのはコントローラ側の境界だけです。`check` は `OK` に戻ります。シーケンス図では、まとめたAPIにトランザクション境界のNoteが付きます。
+
+```bash
+rdra-ish diagram tx-joined/src --kind sequence --format mermaid --usecase BlockScheduledRestock
+```
+
+![1つのAPIにまとめた遮断のシーケンス図。Store MaintenanceからRestock Block APIを呼び、transaction (API atomic boundary) のNoteの下でStoreとRestock Orderを更新する](../../assets/img/rdra-ish-staged/s7-tx-sequence.svg)
+
+APIを通さず、遮断がStoreとRestockOrderを直接書く形でも、`check` は通ります。2つのエンティティは `relate` のキーでつながっているので、直接の書き込みは1つのトランザクションになります。
 
 この検査は、エンティティ1個、整数0から5のBFSです。時相的な性質と、インスタンスを2個にした検査は `verify` が担います。今回は走らせていません。枠組みは [形式検証の解説](/blog/2026/rdra-ish-formal-verification/) にあります。
 
@@ -756,7 +831,7 @@ Error: --code needs an rdra.toml with a [code.rust], [code.go] or [code.ts] tabl
 
 ## 出典
 
-段階を追うコマンドは2026-11-29に実行しました。文書向けの図は2026-11-30に、同じ `rdra-ish 3.0.0` で取りました。バイナリは手元でビルドしたリリース版です。記事の画像は、`3b92f04f` からビルドしたバイナリで全段階の図を出し直し、Mermaid CLI 11.17.1でSVGにしたものです。サンプルのファイルは変更していません。反例用のモデルは `/tmp` に置いたコピーで、遮断の `sets` を1行だけ消しています。画面をまたぐ例も、段階2のコピーに7行足したものです。`verify`、TLC、サービスの `check --code=build` と `run` は実行していません。
+段階を追うコマンドは2026-11-29に実行しました。文書向けの図は2026-11-30に、同じ `rdra-ish 3.0.0` で取りました。バイナリは手元でビルドしたリリース版です。記事の画像は、`3b92f04f` からビルドしたバイナリで全段階の図を出し直し、Mermaid CLI 11.17.1でSVGにしたものです。サンプルのファイルは変更していません。反例用のモデルは `/tmp` に置いたコピーで、遮断の `sets` を1行だけ消しています。画面をまたぐ例も、段階2のコピーに7行足したものです。トランザクションの例は、段階7のコピーに補充指示と2通りのAPIを足したものです。`verify`、TLC、サービスの `check --code=build` と `run` は実行していません。
 
 - 手順の正本は [段階的モデリング](/projects/rdra-ish/incremental-modeling/) と、upstreamの `skills/rdra-ish-write` です。
 - 段階ごとのファイルは [店舗補充管理の例](/projects/rdra-ish/examples/store-restock/) にあります。
