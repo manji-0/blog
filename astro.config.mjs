@@ -124,7 +124,7 @@ export default defineConfig({
 					},
 				},
 				shiki: {
-					langs: [rdraGrammar],
+					langs: [rdraGrammar, 'lean', 'lean4'],
 					langAlias: {
 						yml: 'yaml',
 						shell: 'bash',

@@ -844,6 +844,11 @@ h1#_top {
 	content: 'PYTHON';
 }
 
+.sl-markdown-content .expressive-code .frame:not(.is-terminal):has(pre[data-language='lean']) .header::after,
+.sl-markdown-content .expressive-code .frame:not(.is-terminal):has(pre[data-language='lean4']) .header::after {
+	content: 'LEAN';
+}
+
 .sl-markdown-content .expressive-code .frame:not(.is-terminal):has(pre[data-language='rust']) .header::after {
 	content: 'RUST';
 }
