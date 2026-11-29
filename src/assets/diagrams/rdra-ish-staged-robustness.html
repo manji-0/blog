@@ -1,0 +1,87 @@
+<!-- diagram-design: architecture · fit · simplified · mixed · manj-io -->
+<svg viewBox="0 0 960 420" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="rdra-ish-staged-robustness-title rdra-ish-staged-robustness-desc" id="rdra-ish-staged-robustness-svg">
+  <title id="rdra-ish-staged-robustness-title">ロバストネス図: 画面から日付変更と遮断はユースケースへ、親組織変更はAPIへ分かれる</title>
+  <desc id="rdra-ish-staged-robustness-desc">Operations StaffがStore Maintenance画面を使う。画面からBlock Scheduled RestockとChange Next Restock Dateのユースケースへ進み、どちらもStoreを更新する。Change Store Parent OrganizationはStore Admin APIとOrganization Lookup APIを呼び、前者がStoreを更新し、後者がOrganizationを読む。</desc>
+  <defs>
+    <marker id="rdra-ish-staged-robustness-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="var(--dd-muted)"/></marker>
+    <marker id="rdra-ish-staged-robustness-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="var(--dd-accent)"/></marker>
+  </defs>
+  <path d="M 372,212 H 384 Q 392,212 392,204 V 68 Q 392,60 400,60 H 600" class="dd-conn" marker-end="url(#rdra-ish-staged-robustness-arrow)"/>
+  <path d="M 372,212 H 384 Q 392,212 392,204 V 152 Q 392,144 400,144 H 600" class="dd-conn" marker-end="url(#rdra-ish-staged-robustness-arrow)"/>
+  <path d="M 372,212 H 384 Q 392,212 392,220 V 232 Q 392,240 400,240 H 600" class="dd-conn" marker-end="url(#rdra-ish-staged-robustness-arrow)"/>
+  <path d="M 372,212 H 384 Q 392,212 392,220 V 320 Q 392,328 400,328 H 600" class="dd-conn" marker-end="url(#rdra-ish-staged-robustness-arrow)"/>
+  <path d="M 776,60 H 796 Q 804,60 804,68 V 128 Q 804,136 812,136 H 826" class="dd-conn" marker-end="url(#rdra-ish-staged-robustness-arrow)"/>
+  <path d="M 776,144 H 826" class="dd-conn" marker-end="url(#rdra-ish-staged-robustness-arrow)"/>
+  <path d="M 776,240 H 796 Q 804,240 804,232 V 172 Q 804,164 812,164 H 826" class="dd-conn" marker-end="url(#rdra-ish-staged-robustness-arrow)"/>
+  <path d="M 776,328 H 826" class="dd-conn" marker-end="url(#rdra-ish-staged-robustness-arrow)"/>
+  
+  <rect x="28" y="184" width="148" height="56" rx="28" class="n-mask"/>
+  <rect x="28" y="184" width="148" height="56" rx="28" class="n-input"/>
+  <text x="36" y="196" class="dd-tag" text-anchor="start">ACTOR</text>
+  <text x="102.0" y="211.0" class="dd-name" text-anchor="middle">Operations Staff</text>
+  <text x="102.0" y="226.0" class="dd-sub" text-anchor="middle">OpsStaff</text>
+  <rect x="212" y="176" width="160" height="72" rx="6" class="n-mask"/>
+  <rect x="212" y="176" width="160" height="72" rx="6" class="n-external"/>
+  <text x="220" y="188" class="dd-tag" text-anchor="start">SCREEN · BOUNDARY</text>
+  <text x="292.0" y="211.0" class="dd-name" text-anchor="middle">Store</text>
+  <text x="292.0" y="227.0" class="dd-name" text-anchor="middle">Maintenance</text>
+  <rect x="604" y="30" width="172" height="60" rx="18" class="n-mask"/>
+  <rect x="604" y="30" width="172" height="60" rx="18" class="n-backend"/>
+  <text x="612" y="42" class="dd-tag" text-anchor="start">USECASE · CONTROL</text>
+  <text x="690.0" y="59.0" class="dd-name" text-anchor="middle">Block Scheduled</text>
+  <text x="690.0" y="75.0" class="dd-name" text-anchor="middle">Restock</text>
+  <rect x="438.5" y="46" width="123.0" height="11" rx="2" class="n-mask"/>
+  <text x="500" y="54" class="dd-alabel" text-anchor="middle">Block Scheduled Restock</text>
+  <rect x="604" y="114" width="172" height="60" rx="18" class="n-mask"/>
+  <rect x="604" y="114" width="172" height="60" rx="18" class="n-backend"/>
+  <text x="612" y="126" class="dd-tag" text-anchor="start">USECASE · CONTROL</text>
+  <text x="690.0" y="143.0" class="dd-name" text-anchor="middle">Change Next</text>
+  <text x="690.0" y="159.0" class="dd-name" text-anchor="middle">Restock Date</text>
+  <rect x="436.0" y="130" width="128.0" height="11" rx="2" class="n-mask"/>
+  <text x="500" y="138" class="dd-alabel" text-anchor="middle">Change Next Restock Date</text>
+  <polygon points="618,210 762,210 776,240.0 762,270 618,270 604,240.0" class="n-mask"/>
+  <polygon points="618,210 762,210 776,240.0 762,270 618,270 604,240.0" class="n-focal"/>
+  <text x="690.0" y="222" class="dd-tag-focal" text-anchor="middle">API · CONTROL</text>
+  <text x="690.0" y="239.0" class="dd-name" text-anchor="middle">Store Admin API</text>
+  <text x="690.0" y="254.0" class="dd-sub" text-anchor="middle">StoreAdminApi</text>
+  <rect x="416.0" y="226" width="168.0" height="11" rx="2" class="n-mask"/>
+  <text x="500" y="234" class="dd-alabel" text-anchor="middle">Change Store Parent Organization</text>
+  <polygon points="618,298 762,298 776,328.0 762,358 618,358 604,328.0" class="n-mask"/>
+  <polygon points="618,298 762,298 776,328.0 762,358 618,358 604,328.0" class="n-focal"/>
+  <text x="690.0" y="310" class="dd-tag-focal" text-anchor="middle">API · CONTROL</text>
+  <text x="690.0" y="327.0" class="dd-name" text-anchor="middle">Organization</text>
+  <text x="690.0" y="343.0" class="dd-name" text-anchor="middle">Lookup API</text>
+  <rect x="416.0" y="314" width="168.0" height="11" rx="2" class="n-mask"/>
+  <text x="500" y="322" class="dd-alabel" text-anchor="middle">Change Store Parent Organization</text>
+  <path d="M 830,115 A 53.0,7 0 0 1 936,115 V 185 A 53.0,7 0 0 1 830,185 Z" class="n-mask"/>
+  <path d="M 830,115 A 53.0,7 0 0 1 936,115 V 185 A 53.0,7 0 0 1 830,185 Z" class="n-store"/>
+  <path d="M 830,115 A 53.0,7 0 0 0 936,115" fill="none" class="n-store"/>
+  <text x="883.0" y="132" class="dd-tag" text-anchor="middle">ENTITY</text>
+  <text x="883.0" y="161.5" class="dd-name" text-anchor="middle">Store</text>
+  <path d="M 830,297 A 53.0,7 0 0 1 936,297 V 359 A 53.0,7 0 0 1 830,359 Z" class="n-mask"/>
+  <path d="M 830,297 A 53.0,7 0 0 1 936,297 V 359 A 53.0,7 0 0 1 830,359 Z" class="n-store"/>
+  <path d="M 830,297 A 53.0,7 0 0 0 936,297" fill="none" class="n-store"/>
+  <text x="883.0" y="314" class="dd-tag" text-anchor="middle">ENTITY</text>
+  <text x="883.0" y="339.5" class="dd-name" text-anchor="middle">Organization</text>
+  <rect x="783.5" y="48" width="13.0" height="11" rx="2" class="n-mask"/>
+  <text x="790" y="56" class="dd-alabel-accent" text-anchor="middle">U</text>
+  <rect x="807.5" y="132" width="13.0" height="11" rx="2" class="n-mask"/>
+  <text x="814" y="140" class="dd-alabel-accent" text-anchor="middle">U</text>
+  <rect x="783.5" y="236" width="13.0" height="11" rx="2" class="n-mask"/>
+  <text x="790" y="244" class="dd-alabel-accent" text-anchor="middle">U</text>
+  <rect x="794.5" y="316" width="13.0" height="11" rx="2" class="n-mask"/>
+  <text x="801" y="324" class="dd-alabel-accent" text-anchor="middle">R</text>
+  <line x1="32" y1="380" x2="928" y2="380" class="dd-hairline"/>
+  <text x="32" y="401" class="dd-legend" text-anchor="start">SHAPES</text>
+  <rect x="104" y="392" width="22" height="12" rx="6" class="n-input"/>
+  <text x="134" y="401" class="dd-legend-item" text-anchor="start">アクター</text>
+  <rect x="198" y="392" width="22" height="12" rx="2" class="n-external"/>
+  <text x="228" y="401" class="dd-legend-item" text-anchor="start">画面</text>
+  <rect x="274" y="392" width="22" height="12" rx="5" class="n-backend"/>
+  <text x="304" y="401" class="dd-legend-item" text-anchor="start">ユースケース</text>
+  <polygon points="390,392 404,392 408,398 404,404 390,404 386,398" class="n-focal"/>
+  <text x="416" y="401" class="dd-legend-item" text-anchor="start">API</text>
+  <path d="M 473,394 A 9,2.5 0 0 1 491,394 V 402 A 9,2.5 0 0 1 473,402 Z" class="n-store"/>
+  <text x="501" y="401" class="dd-legend-item" text-anchor="start">エンティティ</text>
+  <text x="928" y="401" class="dd-legend-item" text-anchor="end">R = 読む · U = 更新</text>
+</svg>
