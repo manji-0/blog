@@ -1,7 +1,7 @@
 ---
 title: RDRA-ishを分かったことから段階的にモデルにする
 description: 店舗補充を題材にした段階的なモデリング手順。コマンド出力つきで、PRDのロバストネス図とDD向けのシーケンスやERを示す。
-summary: "A how-to of staged RDRA-ish modeling on the store-restock sample. Model only the current stage, review it as a diagram, read the next question from next, check a partial model, and repair it from a counterexample. The PRD figures include an ICONIX-style robustness diagram, and the design-doc figures include sequence, ER, information, and state, shown from the command output. Experimental TypeScript domain types and conformance traces are included. Commands ran on rdra-ish 3.0.0 at 3b92f04f."
+summary: "A how-to of staged RDRA-ish modeling on the store-restock sample. Model only the current stage, review it as a diagram, read the next question from next, check a partial model, and repair it from a counterexample. The PRD figures include an ICONIX-style robustness diagram, and the design-doc figures include sequence, ER, information, and state, shown from the command output. Experimental TypeScript domain types and conformance traces are included. Commands ran on rdra-ish 4.0.0, installed with nix from the v4.0.0 tag."
 tags: [rdra-ish, modeling, how-to]
 ---
 
@@ -20,7 +20,7 @@ tags: [rdra-ish, modeling, how-to]
 <!-- derived-from #文書の材料を出す -->
 <!-- derived-from #試験的に型と検査を出す -->
 
-店舗の補充予定を題材に、RDRA-ishの使い方を1つの業務で追います。手順は `rdra-ish-write` の段階表に沿っています。`rdra-ish-buc-create` も同じ表を見ます。コマンドは僕の手元の `rdra-ish 3.0.0` で実行しました。コミットは `3b92f04f` です。
+店舗の補充予定を題材に、RDRA-ishの使い方を1つの業務で追います。手順は `rdra-ish-write` の段階表に沿っています。`rdra-ish-buc-create` も同じ表を見ます。コマンドは、`v4.0.0` のタグからnixで入れた `rdra-ish 4.0.0` で実行しました。
 
 この進め方で得られるものは、次のとおりです。
 
@@ -58,9 +58,9 @@ samples/incremental-order/step-7-business-rules/src
 
 サンプルの木は次のURLです。
 
-https://github.com/manji-0/rdra-ish-dsl/tree/3b92f04f/samples/incremental-order
+https://github.com/manji-0/rdra-ish-dsl/tree/v4.0.0/samples/incremental-order
 
-段階の定義は [段階的モデリング](/projects/rdra-ish/incremental-modeling/) にあります。サイトのページが指すコミットは `169cdf3` です。出力を取り直したコミットは `3b92f04f` です。
+段階の定義は [段階的モデリング](/projects/rdra-ish/incremental-modeling/) にあります。サイトのページが指すコミットは `169cdf3` です。出力を取り直したのは `v4.0.0` のタグ（`24830a0`）です。
 
 ## 手順はいまの段階だけを足す
 
@@ -236,7 +236,15 @@ rdra-ish diagram step-2-multi-screen/src --kind usecase --format mermaid --buc B
 
 ![画面をまたぐ例のUC複合図。Change Store Parent OrganizationからOrganization Picker、Store List、Store Maintenanceへ点線が出て、Change Next Restock DateからはStore Maintenanceだけへ出る](../../assets/img/rdra-ish-staged/s2-multi-usecase.svg)
 
-ただし、このモデルでシーケンス図（`--kind sequence`）を出すと、親組織変更はStore Maintenanceだけを通ります。`navigates` で書いた画面の移り方は、シーケンスには出ません（これは直感に反するので、後日直すつもりです）。
+シーケンス図（`--kind sequence`）も、`navigates` で書いた画面の移り方を描きます。
+
+```bash
+rdra-ish diagram step-2-multi-screen/src --kind sequence --format mermaid --buc BucStoreRestock
+```
+
+![画面をまたぐ例のシーケンス図。2番の親組織変更は、Operations StaffからStore Listへ、Store ListからStore Maintenance、Organization Picker、Store Maintenanceへ移ってから、ユースケースへ渡る](../../assets/img/rdra-ish-staged/s2-multi-sequence.svg)
+
+2番の親組織変更は、店舗一覧から始まります。店舗一覧から保守画面、保守画面から組織選択、組織選択から保守画面へと、画面から画面へのメッセージが `navigates` の順に並びます。その後で、保守画面からユースケースへ渡ります。1番の日付変更は、保守画面1枚のままです。
 
 体験が複数のユースケースにまたがるときは、BUCに `flow` を書きます。`navigates` が無い画面の組には、フローが画面を訪れる順が破線で描かれます。
 
@@ -583,6 +591,16 @@ FAIL: 1 error, 0 warnings within 1 instance per entity, Int 0..5
 
 2歩目の `BlockScheduledRestock_1, transaction 1 of BlockScheduledRestock` が、遮断の1つ目のトランザクションです。店舗はもう `blocked` ですが、補充指示を取り消す2つ目のトランザクションはまだ走っていません。この合間の状態が規則を破ります。日付の列は、この規則が読まないので反例に出ていません。
 
+分かれていることは、シーケンス図にも出ます。
+
+```bash
+rdra-ish diagram tx-split/src --kind sequence --format mermaid --usecase BlockScheduledRestock
+```
+
+![2つのAPIに分かれた遮断のシーケンス図。Store Admin APIとRestock Order APIの下に、トランザクション1と2のNoteが付く](../../assets/img/rdra-ish-staged/s7-tx-split-sequence.svg)
+
+Store Admin APIに `transaction 1 of BlockScheduledRestock (1 of 2)`、Restock Order APIに `transaction 2 of BlockScheduledRestock (2 of 2)` のNoteが付きます。反例の2歩目は、この1つ目のNoteの後、2つ目の前の状態です。
+
 直し方は、2つの書き込みを1つのAPIにまとめることです。
 
 ```rdra
@@ -595,7 +613,7 @@ requires_permission(RestockBlockApi, StoreMaintenanceWrite)
 invokes(BlockScheduledRestock, RestockBlockApi)
 ```
 
-ユースケース、画面、`transitions` と `sets`、規則は変えていません。利用者が見る操作は同じで、変えたのはコントローラ側の境界だけです。`check` は `OK` に戻ります。シーケンス図では、まとめたAPIにトランザクション境界のNoteが付きます。分かれていた側のシーケンス図は、2つのAPIの呼び出しを1つの `alt` の中に並べるだけで、トランザクションが2つあることは図から読み取れません（これも直感に反するので、後日直すつもりです）。
+ユースケース、画面、`transitions` と `sets`、規則は変えていません。利用者が見る操作は同じで、変えたのはコントローラ側の境界だけです。`check` は `OK` に戻ります。シーケンス図では、まとめたAPIに、1つのトランザクション境界を示すNoteが付きます。
 
 ```bash
 rdra-ish diagram tx-joined/src --kind sequence --format mermaid --usecase BlockScheduledRestock
@@ -1038,9 +1056,9 @@ Error: --code needs an rdra.toml with a [code.rust], [code.go] or [code.ts] tabl
 
 ## 出典
 
-段階を追うコマンドは2026-11-29に実行しました。文書向けの図は2026-11-30に、同じ `rdra-ish 3.0.0` で取りました。バイナリは手元でビルドしたリリース版です。記事の画像は、`3b92f04f` からビルドしたバイナリで全段階の図を出し直し、Mermaid CLI 11.17.1でSVGにしたものです。サンプルのファイルは変更していません。反例用のモデルは `/tmp` に置いたコピーで、遮断の `sets` を1行だけ消しています。画面をまたぐ例も、段階2のコピーに7行足したものです。トランザクションの例は、段階7のコピーに補充指示と2通りのAPIを足したものです。`verify` の例も段階7のコピーで、z3 4.8.12を使いました。TLC、サービスの `check --code=build` と `run` は実行していません。
+記事のコマンド出力と図は、2026-11-30に、`v4.0.0` のタグからnixでビルドした `rdra-ish 4.0.0` で取り直しました。それより前に、リリース前のコミット `3b92f04f` のバイナリでも同じコマンドを実行しています。2つの出力を比べると、生成コードの先頭にある版の表記を除けば、違いはシーケンス図だけでした。`navigates` の画面遷移と、分かれたトランザクションのNoteが、4.0.0で描かれるようになっています。画像は、Mermaid CLI 11.17.1でSVGにしたものです。サンプルのファイルは変更していません。反例用のモデルは `/tmp` に置いたコピーで、遮断の `sets` を1行だけ消しています。画面をまたぐ例も、段階2のコピーに7行足したものです。トランザクションの例は、段階7のコピーに補充指示と2通りのAPIを足したものです。`verify` の例も段階7のコピーで、z3 4.8.12を使いました。TLC、サービスの `check --code=build` と `run` は実行していません。
 
 - 手順の正本は [段階的モデリング](/projects/rdra-ish/incremental-modeling/) と、upstreamの `skills/rdra-ish-write` です。
 - 段階ごとのファイルは [店舗補充管理の例](/projects/rdra-ish/examples/store-restock/) にあります。
 - 生成コードの保証範囲は [コード生成](/projects/rdra-ish/codegen/) にあります。
-- サンプルの木は https://github.com/manji-0/rdra-ish-dsl/tree/3b92f04f/samples/incremental-order です。
+- サンプルの木は https://github.com/manji-0/rdra-ish-dsl/tree/v4.0.0/samples/incremental-order です。

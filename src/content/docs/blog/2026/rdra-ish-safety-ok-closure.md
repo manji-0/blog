@@ -1,7 +1,7 @@
 ---
 title: 安全性のokを、探索表を読まずに閉包で検査する
 description: RDRA-ishの安全性のokは、貯めた状態が到達状態のすべてで、その上で規則が成り立つことを言う。完全な実行では、状態表や辺リストを読まずに後続を計算し直し、閉じていなければツールの欠陥にする
-summary: "How rdra-ish-dsl checks a safety ok without trusting the BFS table. On a complete plain run it recomputes successors from the stored states, requires the set to contain the initial states and to be closed, and turns a gap into a tool error. A run past 2^20 states or 2^24 moves can still print ok, with a note that closure was not checked. Symmetry runs and z3 proofs are outside this check. Read at 3b92f04f. The timings in the design note were not re-run."
+summary: "How rdra-ish-dsl checks a safety ok without trusting the BFS table. On a complete plain run it recomputes successors from the stored states, requires the set to contain the initial states and to be closed, and turns a gap into a tool error. A run past 2^20 states or 2^24 moves can still print ok, with a note that closure was not checked. Symmetry runs and z3 proofs are outside this check. Read at the v4.0.0 tag. The timings in the design note were not re-run."
 tags: [rdra-ish, model-checking, bfs, safety]
 ---
 
@@ -21,7 +21,7 @@ tags: [rdra-ish, model-checking, bfs, safety]
 
 完全な通常実行では、貯めた状態だけから後続を計算し直す。初期状態がすべて入っていて、後続がすべて入っていて、同じ状態が2つ無く、報告しなかった規則と `after` が貯めた状態の上で成り立つときだけ、その `ok` をそのまま出す。1つでも欠けたら、モデルの違反ではなくツールの欠陥である。
 
-読んだ木は `3b92f04f` である。上限を超えた実行は、検査を省いたまま `ok` になり得る。その注記の文面はソースで確認した。所要時間は設計メモの記録であり、本稿では測り直していない。
+読んだ木は `v4.0.0` のタグ（`24830a0`）である。上限を超えた実行は、検査を省いたまま `ok` になり得る。その注記の文面はソースで確認した。所要時間は設計メモの記録であり、本稿では測り直していない。
 
 ## 1. okが乗っていたもの
 
@@ -91,9 +91,11 @@ pub const CLOSURE_MOVES: u64 = 1 << 24;
 
 他の円錐を覆うという宣言も、閉包は見ない。覆う側の変数と検査が、覆われる側を含むことは、報告の時点で計算し直していない。
 
-証明器の `proved` は別の道である。メモリ上限で止まり、違反が無く、円錐の状態規則がすべて証明されているとき、円錐は `Proved` になり `ok` を出す。`after` を含む円錐は、証明がそれを述べないので未決定のままである。この道は閉包を通らない。z3が `unsat` と答えること、符号化が探索器のステップを包含することは、証明器の側の仮定である。
+証明器の `proved` は別の道である。メモリ上限で止まり、違反が無く、円錐の状態規則がすべて証明されているとき、円錐は `Proved` になり `ok` を出す。`after` を含む円錐は、証明がそれを述べないので未決定のままである。この道は閉包を通らない。
 
-設計メモは、この先に対称性、覆いの再検査、参照実装による規則の評価を並べる。いずれもこの木では計画のままである。実装されているのは、完走した通常の安全性円錐に対する5つの節と、上限と、失敗をツールの欠陥にする経路である。
+`v4.0.0` では、この道にも実行時の検査が付いた。証明が残した式の集合、つまり証明した規則と使った補題を、評価器が探索済みの状態の上でもう一度読む。1インスタンスでは、その集合が帰納的であることを、z3を使わずに探索器のステップで確かめる。どちらかが破れたら、証明は何も証明しない。ツールの欠陥として `tool_error` で終わる。メモリ上限で止まった円錐を証明で決めるのは、集合のどの式も、少なくとも1つの探索済みの状態で読まれたときだけである。読まれていない式があれば、その円錐は `not decided by proof` になる。1インスタンスを超えたところでは、z3が `unsat` と答えること、符号化が探索器のステップを包含することは、いまも証明器の側の仮定である。
+
+設計メモは、閉包の先に、対称性のもとでの閉包と、覆いの再検査や評価器に頼らない規則の節を並べる。この2つは `v4.0.0` でも計画のままである。実装されているのは、完走した通常の安全性円錐に対する5つの節と、上限と、失敗をツールの欠陥にする経路、それに上で述べた証明側の検査である。
 
 ## 6. まとめ
 
@@ -109,7 +111,9 @@ pub const CLOSURE_MOVES: u64 = 1 << 24;
 - `crates/rdra-ish-core/src/lifecycle/explore/closure.rs`
 - `crates/rdra-ish-cli/src/verify/bfs.rs` の `BfsCone::of`、`closure_of`、`module_verdict`、`verdict`
 - `crates/rdra-ish-cli/src/verify/end.rs` の閉包失敗の集計
+- `crates/rdra-ish-core/src/lifecycle/prove/explored.rs` の `kept_faults` と、`prove/encode/inductive_tv.rs` の `inductive_faults`
+- `crates/rdra-ish-cli/src/verify/bfs.rs` の `decided_by_proof`
 - `docs/design/positive-verdicts.md`
 - 公開ドキュメントの [N1](/projects/rdra-ish/theory/native/#n1-bfs) と [N5](/projects/rdra-ish/theory/native/#n5-状態規則と-always)
 
-木は `3b92f04f` である。`CLOSURE_STATES`、`CLOSURE_MOVES`、上限超過時の注記、失敗時の `tool_error` は、ソースで確認した。patent-opsとoidc-authの所要は、`docs/design/positive-verdicts.md` が2026年11月29日に記録した測定であり、本稿では測り直していない。
+木は `v4.0.0` のタグである。`CLOSURE_STATES`、`CLOSURE_MOVES`、上限超過時の注記、失敗時の `tool_error` は、ソースで確認した。patent-opsとoidc-authの所要は、`docs/design/positive-verdicts.md` が2026年11月29日に記録した測定であり、本稿では測り直していない。

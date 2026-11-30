@@ -1,7 +1,7 @@
 ---
 title: 言語の意味をLeanの関数にして、ビルドした遷移系と突き合わせる
 description: RDRA-ishは言語の断片をLeanの関数として意味づけ、ビルダーが出した遷移系と突き合わせる。Core₀では1行の値域を見る局所検査が、スロット数によらず到達状態とステップを保つことを証明している
-summary: "How rdra-ish-dsl embeds a fragment of the language as Lean data and a step function, compares the builder's runs with that semantics on the corpus and on random models, and proves a local check for Core₀: one row's domain is enough to show that the built transition system matches the model's at every slot count. Read at 3b92f04f. Comparison counts are the design notes' record and were not re-run."
+summary: "How rdra-ish-dsl embeds a fragment of the language as Lean data and a step function, compares the builder's runs with that semantics on the corpus and on random models, and proves a local check for Core₀: one row's domain is enough to show that the built transition system matches the model's at every slot count, and extends the check to keys (Core₁). Read at the v4.0.0 tag. Comparison counts are the design notes' record and were not re-run."
 tags: [rdra-ish, lean, model-checking, semantics]
 ---
 
@@ -19,7 +19,7 @@ tags: [rdra-ish, lean, model-checking, semantics]
 
 本稿は、その一致をLeanの関数として持つ試みを解説する。言語の断片をデータにし、ステップを関数にする。コーパスと無作為なモデルを状態ごとに比べ、食い違いは定義の欠陥として直す。`Core₀`では、状態を列挙せず、1行の値域だけで、スロット数がいくつでもビルドした到達状態とステップがモデルの符号化であることを `check_sound` が証明する。
 
-読んだ木は `3b92f04f` である。比較の件数は設計メモの記録であり、本稿では再実行していない。
+読んだ木は `v4.0.0` のタグ（`24830a0`）である。比較の件数は設計メモの記録であり、本稿では再実行していない。
 
 ## 1. ビルダーはどの定理も読んでいない
 
@@ -42,7 +42,7 @@ Leanに置く意義は、その2つのRust実装とソースを共有しない3�
 | 断片 | 足すもの | 確認した名前 |
 | --- | --- | --- |
 | `Core₀` | 1エンティティ上の生成、更新、削除、代入、遷移、行ガード | `Model.core0` `check` `check_sound` |
-| キー | 外部キー、親の束縛、削除ガード、キーの規則 | `dangling_holds` |
+| キー | 外部キー、親の束縛、削除ガード、キーの規則 | `dangling_holds` `check1_sound` |
 | 量化子 | 他の行への `.has` や `.none` など | `explore_sound` `violated_sound` |
 | その先 | バリエーション、2エンティティの1ステップ、分割したユースケース | `State.SameShape` |
 | イベント | カウントするトリガ、時計、2エンティティにまたがる分割 | 設計メモは未着手と書く |
@@ -125,7 +125,7 @@ theorem check_sound (hc : check M T β = true) :
 
 左は到達状態である。ビルドした系で到達する状態は、モデルで到達する状態の符号化であり、その逆も成り立つ。右はステップである。到達したモデル状態の符号化から、ある名前のアクションで進める先は、モデルがその名前で進めた先の符号化である。スロット数は `β` の任意の値でよく、整数の範囲は `β` のものである。
 
-符号化 `enc` は、不変条件を満たす状態の上で単射である。存在は欠番、存在、削除を0、1、2に写す。列の値は、ビルドした値域での添字である。nullを許す値域ではnullが先に立つ。変数を持たない列は、不変条件により基底値のままなので、符号化に現れなくても状態は復元できる。
+符号化 `enc` は、到達状態の上で単射である。`LocalInj.lean` の `check_iso` は、`check_sound` の2つにこの単射性を加え、2つの到達グラフが同型であることを言う。存在は欠番、存在、削除を0、1、2に写す。列の値は、ビルドした値域での添字である。nullを許す値域ではnullが先に立つ。変数を持たない列は、不変条件により基底値のままなので、符号化に現れなくても状態は復元できる。
 
 ## 6. 証明がまだ結ばない一段
 
@@ -135,7 +135,11 @@ theorem check_sound (hc : check M T β = true) :
 
 同じスクリプトは、`Core₀` のビルド系から効果を1つ落とした写しを作り、局所検査が `local check of Core₀ fails` を報告しなければ失敗する。植えた欠陥を黙って受け付けないための検査であり、700件の網羅ではない。
 
-局所検査の次は、設計メモがキーと量化子だと書く。キーのステップは、行が名指す親と、削除が数える子を読む。1行の値域では届かない。量化子は、ステップが束縛しない行を数える。
+`v4.0.0` では、局所検査がキーまで広がった。`Core₁` は、`Core₀` に `relate` のキーを足した断片である。ガードは、まだステップの行だけを読む。親や子を読むガードは `Core₂` に回る。キーがステップに足すことは3つある。生成は、必須のキーごとに、存在する親のスロットを1つ束縛する。更新と削除は、所有者を変えない。親の削除は、子が残っている間は待つ。
+
+`Local1.lean` の `check1` は、行の部分を `Core₀` と同じく1行の値域で比べ、キーの部分を構文で照らし合わせる。たとえば、削除の待ちを表すガードが、キーごとにちょうど1つあることを見る。`Local1Init.lean` の `check1_sound` は、`check1` が通ったときの一致を言う。所有者の列を重ねた符号化 `enc1` のもとで、ビルドした到達グラフは、すべてのスロット数でモデルのものと一致する。理論メモ `docs/theory/local-check.md` は、2026年11月29日のダンプのうち `Core₁` に入る20系がすべて通ったと記録している。`scripts/check-lean-deep.sh` は、そのうち1つから削除の待ちのガードを落とした写しを作り、検査が報告することを要求する。
+
+次は量化子である。量化子は、ステップが束縛しない行を数えるので、1行の値域では届かない。同じ理論メモは、`Core₁` の削除の待ちの補題を、その種の議論の最初のものと位置づけている。
 
 抽象的な遷移系の上の定理へ、この意味から仮定を供給することも、設計メモが目的に挙げ、この木ではしていない。`Model.lts` は、それらの定理が扱う `LTS` ではある。`Core₀` のモデルからA8の仮説を導く定理は、この木に無い。
 
@@ -144,14 +148,16 @@ theorem check_sound (hc : check M T β = true) :
 <!-- derived-from #3-列挙が食い違いを見つける -->
 <!-- derived-from #5-1行の値域で全スロット数を結ぶ -->
 
-ビルダーが返す遷移系を、言語の意味と一致させる読みを、Rustの外に1つ置いた。列挙による比較は、選んだ境界の上で状態と辺と破られた規則を比べ、Leanの定義とビルダーの両方の欠陥を見つけている。`Core₀` の局所検査は、その比較を状態の列挙から切り離し、1行の値域で、すべてのスロット数における到達状態と名前付きステップの一致を証明する。
+ビルダーが返す遷移系を、言語の意味と一致させる読みを、Rustの外に1つ置いた。列挙による比較は、選んだ境界の上で状態と辺と破られた規則を比べ、Leanの定義とビルダーの両方の欠陥を見つけている。`Core₀` の局所検査は、その比較を状態の列挙から切り離し、1行の値域で、すべてのスロット数における到達状態と名前付きステップの一致を証明する。`v4.0.0` では、その一致が同型であることと、キーを足した `Core₁` への拡張も証明されている。
 
-まだ証明でないのは、そのビルドステップが探索器のステップであること、`Core₀` より外の断片、抽象定理の仮説を構文から落とす一段である。件数を再実行せずに記した比較は、設計メモの2026年11月29日の記録である。
+まだ証明でないのは、そのビルドステップが探索器のステップであること、`Core₁` より外の断片、抽象定理の仮説を構文から落とす一段である。件数を再実行せずに記した比較は、設計メモの2026年11月29日の記録である。
 
 ## 出典
 
 - `proofs/lean/RdraIsh/Deep/Local.lean` の `Model.core0` と `check`
 - `proofs/lean/RdraIsh/Deep/LocalInit.lean` の `check_sound`
+- `proofs/lean/RdraIsh/Deep/LocalInj.lean` の `check_iso`
+- `proofs/lean/RdraIsh/Deep/Local1.lean` の `check1` と、`Local1Init.lean` の `check1_sound`
 - `proofs/lean/RdraIsh/Deep/Semantics.lean` の `cmpCols` と `eqLit`
 - `proofs/lean/RdraIsh/Deep/Explore.lean` の `explore_sound` と `violated_sound`
 - `proofs/lean/RdraIsh/Deep/Props.lean` の `dangling_holds`
@@ -161,4 +167,4 @@ theorem check_sound (hc : check M T β = true) :
 - `docs/design/lean-deep-compile.md`
 - `docs/theory/local-check.md`
 
-木は `3b92f04f` である。モデル700件、状態178802、辺1145080、種子1000の4066モデル、`Core₀` の220系は、上記2つの設計メモが2026年11月29日の比較として記録した数であり、本稿では再実行していない。
+木は `v4.0.0` のタグである。`Core₁` の20系は `docs/theory/local-check.md` の記録である。モデル700件、状態178802、辺1145080、種子1000の4066モデル、`Core₀` の220系は、上記2つの設計メモが2026年11月29日の比較として記録した数であり、本稿では再実行していない。
