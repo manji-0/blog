@@ -1,5 +1,5 @@
 ---
-title: RDRA-ishを分かったことから段階的にモデルにする
+title: RDRA-ishの使い方
 description: 店舗補充を題材にした段階的なモデリング手順。コマンド出力つきで、PRDのロバストネス図とDD向けのシーケンスやERを示す。
 summary: "A how-to of staged RDRA-ish modeling on the store-restock sample. Model only the current stage, review it as a diagram, read the next question from next, check a partial model, and repair it from a counterexample. The PRD figures include an ICONIX-style robustness diagram, and the design-doc figures include sequence, ER, information, and state, shown from the command output. Experimental TypeScript domain types and conformance traces are included. Commands ran on rdra-ish 4.0.0, installed with nix from the v4.0.0 tag."
 tags: [rdra-ish, modeling, how-to]
