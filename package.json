@@ -18,7 +18,7 @@
     "lint:text:fix": "textlint --fix \"src/content/**/*.md\"",
     "prepare": "husky",
     "build:deploy": "pnpm run fonts:subset && pnpm --filter slides run build && pnpm run build && pnpm run r2:rewrite-html",
-    "check": "void prepare && astro sync && tsc --noEmit",
+    "check": "void prepare && astro sync && tsc --noEmit --runExternalCode",
     "deploy": "void deploy --platform cloudflare",
     "r2:rewrite-html": "R2_ASSET_UPLOAD=0 node scripts/upload-r2-assets.mjs"
   },
@@ -26,6 +26,7 @@
     "src/content/**/*.md": "textlint"
   },
   "dependencies": {
+    "@astrojs/cloudflare": "^14.4.4",
     "@astrojs/markdown-remark": "^7.3.5",
     "@astrojs/sitemap": "^3.7.4",
     "@astrojs/starlight": "^0.42.8",
@@ -35,19 +36,20 @@
     "gray-matter": "^4.0.3",
     "kuromoji": "^0.1.2",
     "sharp": "^0.34.2",
-    "unist-util-visit": "^5.1.0",
-    "@astrojs/cloudflare": "^14.4.4"
+    "unist-util-visit": "^5.1.0"
   },
   "devDependencies": {
+    "@astrojs/ts-content-mapper": "^0.2.1",
+    "astro-expressive-code": "^0.44.3",
     "husky": "^9.1.7",
     "lint-staged": "^17.0.8",
     "textlint": "^15.7.1",
     "textlint-filter-rule-comments": "^1.3.0",
     "textlint-rule-preset-ja-technical-writing": "^12.0.2",
     "textlint-rule-preset-jtf-style": "^3.0.3",
-    "wrangler": "^4.125.0",
+    "typescript": "^7.1.2",
     "void": "1.6.1",
-    "typescript": "^5.8.3"
+    "wrangler": "^4.125.0"
   },
   "engines": {
     "node": "^24.22.0 || >=26.12.0"

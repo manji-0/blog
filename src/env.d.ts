@@ -7,6 +7,17 @@ declare global {
 		}
 	}
 
+	// void/env pulls @cloudflare/workers-types into every file, and its
+	// HTMLRewriter `Element` shadows these DOM methods with string-only
+	// overloads. Restore the DOM signatures for the browser scripts in .astro
+	// files; nothing here uses HTMLRewriter.
+	interface Element {
+		append(...nodes: (Node | string)[]): void;
+		prepend(...nodes: (Node | string)[]): void;
+		before(...nodes: (Node | string)[]): void;
+		after(...nodes: (Node | string)[]): void;
+	}
+
 	// workerd extension, absent from the DOM lib that Astro's tsconfig loads.
 	interface SubtleCrypto {
 		timingSafeEqual(a: ArrayBuffer | ArrayBufferView, b: ArrayBuffer | ArrayBufferView): boolean;
