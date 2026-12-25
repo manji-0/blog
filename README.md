@@ -55,6 +55,7 @@ pnpm run preview
 
 The build writes static files to `dist/client/` and the Worker to `dist/server/`.
 `pnpm run preview` serves both with workerd.
+`tsc` type-checks `.astro` files through the `@astrojs/ts-content-mapper` content mapper registered in `tsconfig.json`. Content mappers run code from `node_modules`, so `check` passes `--runExternalCode`.
 Put local secrets such as `CARD_KEY` in `.env`, which Git ignores. Void copies them into the preview Worker; it rejects a `.dev.vars` file.
 
 ## Deploy
@@ -63,7 +64,7 @@ Put local secrets such as `CARD_KEY` in `.env`, which Git ignores. Void copies t
 Every page except `/card` is prerendered and served as a static asset; the Worker runs only for the routes below.
 
 ```bash
-pnpm run check    # Void codegen and TypeScript
+pnpm run check    # Void codegen and TypeScript 7, .astro files included
 pnpm run deploy   # void deploy --platform cloudflare
 ```
 

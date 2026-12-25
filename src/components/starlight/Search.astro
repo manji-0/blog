@@ -38,21 +38,26 @@ const translations = {
 </site-search>
 
 <script>
+	import type { Database, SqlValue } from '@sqlite.org/sqlite-wasm';
+
+	type SearchManifest = { db: string; vocab: string };
+	type SearchRow = { title: string; url: string; excerpt: string; section: string; year: string };
+
 	class SiteSearch extends HTMLElement {
-		constructor() {
-			super();
-			this.db = undefined;
-			this.vocab = [];
-			this.loading = undefined;
-			this.searchTimer = undefined;
-			this.abortController = undefined;
-		}
+		private db: Database | undefined;
+		private vocab: string[] = [];
+		private loading: Promise<void> | undefined;
+		private searchTimer: ReturnType<typeof setTimeout> | undefined;
+		private dialog: HTMLDialogElement | null = null;
+		private input: HTMLInputElement | null = null;
+		private status: HTMLElement | null = null;
+		private results: HTMLElement | null = null;
 
 		connectedCallback() {
 			this.dialog = this.querySelector('dialog');
 			this.input = this.querySelector('input');
-			this.status = this.querySelector('.search-status');
-			this.results = this.querySelector('.search-results');
+			this.status = this.querySelector<HTMLElement>('.search-status');
+			this.results = this.querySelector<HTMLElement>('.search-results');
 			this.querySelector('[data-open-modal]')?.addEventListener('click', () => this.open());
 			this.querySelector('[data-close-modal]')?.addEventListener('click', () => this.close());
 			this.dialog?.addEventListener('close', () => document.body.toggleAttribute('data-search-modal-open', false));
@@ -99,9 +104,15 @@ const translations = {
 			if (!manifestResponse.ok) {
 				throw new Error(`Failed to fetch search manifest: ${manifestResponse.status}`);
 			}
-			const manifest = await manifestResponse.json();
+			const manifest = (await manifestResponse.json()) as SearchManifest;
+			// The runtime takes Emscripten's module argument, which its types omit;
+			// the no-op print hooks keep SQLite's startup log out of the console.
+			const initSqlite = sqlite3InitModule as (moduleArg: {
+				print(): void;
+				printErr(): void;
+			}) => ReturnType<typeof sqlite3InitModule>;
 			const [sqlite3, dbResponse, vocabResponse] = await Promise.all([
-				sqlite3InitModule({ print() {}, printErr() {} }),
+				initSqlite({ print() {}, printErr() {} }),
 				fetch(`${baseUrl}/search/${manifest.db}`),
 				fetch(`${baseUrl}/search/${manifest.vocab}`),
 			]);
@@ -110,7 +121,7 @@ const translations = {
 			const bytes = new Uint8Array(await dbResponse.arrayBuffer());
 			sqlite3.capi.sqlite3_js_posix_create_file('/search.db', bytes, bytes.byteLength);
 			this.db = new sqlite3.oo1.DB('/search.db', 'r');
-			this.vocab = await vocabResponse.json();
+			this.vocab = (await vocabResponse.json()) as string[];
 			this.setStatus('検索語を入力してください');
 			this.queueSearch();
 		}
@@ -123,7 +134,7 @@ const translations = {
 		search() {
 			const query = this.input?.value.trim() || '';
 			if (!query) {
-				this.results.innerHTML = '';
+				this.clearResults();
 				this.setStatus('検索語を入力してください');
 				return;
 			}
@@ -133,7 +144,7 @@ const translations = {
 			}
 			const terms = this.termsFor(query);
 			if (terms.length === 0) {
-				this.results.innerHTML = '';
+				this.clearResults();
 				this.setStatus('検索できる語が見つかりませんでした');
 				return;
 			}
@@ -148,10 +159,10 @@ const translations = {
 				rowMode: 'object',
 				returnValue: 'resultRows',
 			});
-			this.renderResults(rows, query);
+			this.renderResults(rows.map(toSearchRow), query);
 		}
 
-		termsFor(query) {
+		termsFor(query: string): string[] {
 			const normalized = query.normalize('NFKC').toLowerCase();
 			const ascii = normalized.match(/[a-z0-9][a-z0-9_]{1,}/g) || [];
 			const compact = normalized.replace(/[^\p{Letter}\p{Number}_]/gu, '');
@@ -169,8 +180,8 @@ const translations = {
 			return [...terms].slice(0, 8);
 		}
 
-		renderResults(rows, query) {
-			this.results.innerHTML = '';
+		renderResults(rows: SearchRow[], query: string) {
+			this.clearResults();
 			if (rows.length === 0) {
 				this.setStatus(`「${query}」の検索結果はありません`);
 				return;
@@ -191,13 +202,23 @@ const translations = {
 				excerpt.textContent = row.excerpt;
 				link.append(title, meta, excerpt);
 				item.append(link);
-				this.results.append(item);
+				this.results?.append(item);
 			}
 		}
 
-		setStatus(message) {
+		clearResults() {
+			if (this.results) this.results.innerHTML = '';
+		}
+
+		setStatus(message: string) {
 			if (this.status) this.status.textContent = message;
 		}
+	}
+
+	/** Columns selected from search_docs; scripts/build-search-index.mjs writes them as text. */
+	function toSearchRow(row: Record<string, SqlValue>): SearchRow {
+		const text = (key: string) => (row[key] == null ? '' : String(row[key]));
+		return { title: text('title'), url: text('url'), excerpt: text('excerpt'), section: text('section'), year: text('year') };
 	}
 
 	customElements.define('site-search', SiteSearch);
